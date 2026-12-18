@@ -1,0 +1,175 @@
+#requires -Version 7.4
+param(
+    [string]$OriginalDirectory = (Join-Path $PSScriptRoot '../outputs/s23u-round2-sim-reinsert-20261218/original'),
+    [string]$TrialDirectory = (Join-Path $PSScriptRoot '../outputs/s23u-round2-sim-reinsert-20261218/after-insert-2')
+)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$original = (Resolve-Path -LiteralPath $OriginalDirectory).Path
+$trial = (Resolve-Path -LiteralPath $TrialDirectory).Path
+
+# 測試只在記憶體替換序列埠，連編譯時都不引用 System.IO.Ports。
+$source = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../src/SamsungPolicyPort.cs') -Raw
+$edits = [ordered]@{
+    'namespace TwSa' = 'namespace TwSaOffline'
+    'using System.IO.Ports;' = ''
+    'private readonly SerialPort port;' = 'private readonly Fixture port;'
+    'new SerialPort(portName,' = 'new Fixture(portName,'
+}
+foreach ($old in $edits.Keys) {
+    if ([regex]::Matches($source, [regex]::Escape($old)).Count -ne 1) { throw "Transport changed near $old" }
+    $source = $source.Replace($old, $edits[$old])
+}
+if ($source -match 'SerialPort|System\.IO\.Ports' -or ('TwSaOffline.PolicyPort' -as [type])) {
+    throw 'Cannot guarantee an isolated test. Check the source and run in a fresh pwsh process.'
+}
+$source += @'
+namespace TwSaOffline
+{
+    enum Parity { None }
+    enum StopBits { One }
+    enum Handshake { None }
+    public sealed class Fixture : IDisposable
+    {
+        public static readonly Dictionary<string, byte[]> Files = new Dictionary<string, byte[]>();
+        public static string Fault;
+        public static int Writes, Opens, Closes, Live;
+        private readonly Queue<byte> stream = new Queue<byte>();
+        private string file;
+        private int flags;
+        internal Handshake Handshake;
+        public bool DtrEnable, RtsEnable;
+        public int ReadTimeout, WriteTimeout;
+        internal Fixture(string id, int baud, Parity p, int bits, StopBits sb)
+        {
+            if (id != "offline") throw new Exception("Only an offline fixture is allowed.");
+        }
+        public void Open() { Live++; }
+        public void Dispose() { Live--; }
+        public int ReadByte() => stream.Dequeue();
+        private static int Get(byte[] b, int i) => BitConverter.ToInt32(b, i);
+        private static void Put(byte[] b, int i, int v) => BitConverter.GetBytes(v).CopyTo(b, i);
+        private static string Name(byte[] b, int i)
+        {
+            string path = Encoding.ASCII.GetString(b, i, b.Length - i - 1);
+            if (!path.StartsWith("/policyman/") || b[b.Length-1] != 0) throw new Exception("Unexpected path");
+            return path.Substring("/policyman/".Length);
+        }
+
+        public void Write(byte[] frame, int first, int size)
+        {
+            var data = new List<byte>();
+            for (int i = first; i < first + size - 1; i++)
+                data.Add(frame[i] == 0x7d ? (byte)(frame[++i] ^ 0x20) : frame[i]);
+            int length = data.Count - 2;
+            byte[] b = data.GetRange(0, length).ToArray();
+            if (frame[first+size-1] != 0x7e || PolicyPort.Crc(b) != (data[length] | (data[length+1] << 8)) ||
+                b[0] != 0x4b || b[1] != 19 || b[3] != 0) throw new Exception("Unexpected frame");
+            const int fd = 126; // Force escaped octets in both directions.
+            byte[] r;
+            switch (b[2])
+            {
+                case 0: // HELLO
+                    r = new byte[44]; Put(r, 28, Fault == "hello" ? 2 : 1); break;
+                case 19: // STATFS
+                    r = new byte[48]; Put(r, 20, 512); Put(r, 24, 5118);
+                    Put(r, 28, Fault == "space" ? 1 : 2100); Put(r, 32, 2100); break;
+                case 15: case 16: // STAT / LSTAT
+                    r = new byte[b[2] == 15 ? 32 : 24];
+                    Put(r, 8, Fault == "symlink" ? 0xa1ff : 0x81ff);
+                    if (b[2] == 15) { Put(r, 12, Fault == "large" ? 131073 : Files[Name(b,4)].Length); Put(r,16,1); }
+                    break;
+                case 2: // OPEN
+                    flags = Get(b, 4);
+                    if (file != null || (flags != 0 && flags != 2) || Get(b,8) != 0) throw new Exception("Bad open");
+                    file = Name(b,12); Opens++; r = new byte[12]; Put(r,4,fd); break;
+                case 3: // CLOSE
+                    if (file == null || Get(b,4) != fd) throw new Exception("Bad close");
+                    Closes++; file = null; r = new byte[8]; break;
+                case 4: // READ
+                    int count = Get(b,8), offset = Get(b,12);
+                    if (count < 1 || count > 1024 || Get(b,4) != fd) throw new Exception("Bad read");
+                    r = new byte[20 + count]; Put(r,4,Fault == "descriptor" ? fd+1 : fd);
+                    Put(r,8,offset); Put(r,12,count); Array.Copy(Files[file],offset,r,20,count);
+                    if (Fault == "changed" && flags == 2) r[20] ^= 1;
+                    break;
+                case 5: // WRITE
+                    Writes++;
+                    int n = b.Length - 12, pos = Get(b,8);
+                    if (flags != 2 || Get(b,4) != fd ||
+                        !(file == "carrier_policy.xml" && pos == 2988 && n == 35 ||
+                          file == "policies.xml" && pos == 767 && n == 8)) throw new Exception("Unexpected write");
+                    if (Fault == "short") n--;
+                    if (Fault != "stale") Array.Copy(b,12,Files[file],pos,n);
+                    r = new byte[20]; Put(r,4,fd); Put(r,8,pos); Put(r,12,n); break;
+                default: throw new Exception("Unexpected operation");
+            }
+            Array.Copy(b,r,4);
+            // A corrupted response and an unrelated indication must both be ignored.
+            byte[] bad = PolicyPort.Frame(r); bad[4] ^= 1;
+            foreach (byte v in bad) stream.Enqueue(v);
+            foreach (byte v in PolicyPort.Frame(new byte[]{0x4b,62,b[2],0,0,0,0,0})) stream.Enqueue(v);
+            foreach (byte v in PolicyPort.Frame(r)) stream.Enqueue(v);
+        }
+    }
+}
+'@
+Add-Type -TypeDefinition $source -ReferencedAssemblies System.Collections,System.Runtime,System.Diagnostics.Process,System.Security.Cryptography,System.Threading
+
+function Assert-TransportFailure([scriptblock]$Run, [string]$Message, [int]$Writes = 0) {
+    $prior = [TwSaOffline.Fixture]::Writes
+    try { & $Run }
+    catch {
+        if ($_.Exception.GetBaseException().Message -notlike "*$Message*") { throw }
+        if ([TwSaOffline.Fixture]::Writes - $prior -ne $Writes) { throw "Unexpected write count for $Message" }
+        return
+    }
+    throw "Expected rejection for $Message"
+}
+
+$files = [TwSaOffline.Fixture]::Files
+$names = 'carrier_policy.xml','policies.xml','pre.xml','disable_sa_ndds.xml','generic_band_restrictions.xml','lte_feature_restrictions.xml'
+foreach ($name in $names) { $files[$name] = [IO.File]::ReadAllBytes((Join-Path $original $name)) }
+$ro = [TwSaOffline.PolicyPort]::new('offline',$false)
+try {
+    foreach ($name in $names) {
+        if (![Linq.Enumerable]::SequenceEqual[byte]($files[$name],$ro.Read($name))) { throw "Read failed $name" }
+    }
+    Assert-TransportFailure { $ro.Replace('policies.xml',@(),@()) } 'read-only'
+    Assert-TransportFailure { $ro.Read('../policies.xml') } 'Unknown policy'
+} finally { $ro.Dispose() }
+
+foreach ($name in $names[0..1]) {
+    $before = $files[$name].Clone()
+    $after = [IO.File]::ReadAllBytes((Join-Path $trial $name))
+    $port = [TwSaOffline.PolicyPort]::new('offline',$true)
+    try {
+        $changed = $after.Clone()
+        $changed[0] = $changed[0] -bxor 1
+        Assert-TransportFailure { $port.Replace($name,$before,$changed) } 'digest pair'
+        $port.Replace($name,$before,$after)
+        $port.Replace($name,$after,$before)
+        if (![Linq.Enumerable]::SequenceEqual[byte]($before,$files[$name])) { throw "Restore failed $name" }
+    } finally { $port.Dispose() }
+}
+if ([TwSaOffline.Fixture]::Writes -ne 4) { throw 'Unexpected successful write count' }
+
+$faults = @{
+    hello='negotiation'; space='free space'; symlink='regular policy'; large='policy size'
+    descriptor='mismatched EFS read'; changed='read/write descriptor'; short='ambiguous write'; stale='Reopened policy'
+}
+$name = 'policies.xml'
+$before = $files[$name].Clone()
+$after = [IO.File]::ReadAllBytes((Join-Path $trial $name))
+foreach ($fault in $faults.Keys) {
+    [TwSaOffline.Fixture]::Fault = $fault
+    $files[$name] = $before.Clone()
+    Assert-TransportFailure {
+        $port = [TwSaOffline.PolicyPort]::new('offline',$true)
+        try { $port.Replace($name,$before,$after) } finally { $port.Dispose() }
+    } $faults[$fault] ([int]($fault -in 'short','stale'))
+}
+if ([TwSaOffline.Fixture]::Live -ne 0 -or [TwSaOffline.Fixture]::Opens -ne [TwSaOffline.Fixture]::Closes) {
+    throw 'Mock connection or descriptor leaked'
+}
+'PASS offline transport: 6 reads, 2 apply/restore pairs, 12 rejection cases, no retries or leaked handles.'

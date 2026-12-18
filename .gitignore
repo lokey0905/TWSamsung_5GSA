@@ -1,0 +1,6 @@
+# Local diagnostics, original modem files, generated packages
+/work/
+/outputs/
+/backups/
+/dist/
+*.log
