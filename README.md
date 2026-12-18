@@ -65,23 +65,29 @@
 
 ## 支援機型
 
-以下比較限於表列的台版韌體。**目前只有指定版本的 S23 Ultra 可透過本專案修改 SA 政策。** 各機型的插卡狀態與網路取樣收錄於[實測紀錄](TEST_RESULTS.md#各機型實測結果)。
+以下比較限於表列的台版韌體。點選「硬體支援 SA」欄的連結可查看晶片原廠規格。各機型的插卡狀態與網路取樣見[實測紀錄](TEST_RESULTS.md#各機型實測結果)。
 
 | 機型 | 型號 / CSC | Android / One UI | AP | CP（基頻） | 硬體支援 SA | 原廠政策允許在台連接 SA | 本專案可修改 SA 政策 |
-|---|---|---|---|---|---|---|---|
-| Galaxy S23 Ultra | `SM-S9180` / BRI | 16 / 8.0 | `S9180ZHS6EZA1` | `S9180ZCS6EZA1` | [支援](https://www.qualcomm.com/smartphones/products/8-series/snapdragon-8-gen-2-mobile-platform) | 否，台灣 SA 頻段為空 | **可修改、還原** |
-| Galaxy S23+ | `SM-S9160` / BRI | 16 / 8.0 | `S9160ZHS6EZA1` | `S9160ZCS6EZA1` | [支援](https://www.qualcomm.com/smartphones/products/8-series/snapdragon-8-gen-2-mobile-platform) | 否，台灣 SA 頻段為空 | 否，僅檢查與備份 |
-| Galaxy S21 Ultra | `SM-G9980` / BRI | 15 / 7.0 | `G9980ZHSGHZB1` | `G9980ZCSGHZB1` | [支援](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/prod_brief_qcom_sd888_5g_1.pdf#page=2) | 是，台灣 SIM 在台灣時 | 否，僅檢查與備份 |
-| Galaxy S21+ | `SM-G9960` / BRI | 15 / 7.0 | `G9960ZHSFHYL1` | `G9960ZCSFHYL1` | [支援](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/prod_brief_qcom_sd888_5g_1.pdf#page=2) | 是，台灣 SIM 在台灣時 | 尚未支援 |
-| Galaxy S21 | `SM-G9910` / BRI | 15 / 7.0 | `G9910ZHSGHZB1` | `G9910ZCSGHZB1` | [支援](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/prod_brief_qcom_sd888_5g_1.pdf#page=2) | 是，台灣 SIM 在台灣時 | 尚未支援 |
-| Galaxy S21 FE 5G | `SM-G9900` / BRI | 12 / 4.1 | `G9900ZHS3CVJ1` | `G9900ZHS3CVJ1` | [支援](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/prod_brief_qcom_sd888_5g_1.pdf#page=2) | 否，預設規則清空 SA 頻段 | 尚未支援 |
-| Galaxy A52 5G | `SM-A5260` / BRI | 13 / 5.1 | `A5260ZHS4EWG1` | `A5260ZHU4EWE1` | [支援](https://www.qualcomm.com/news/releases/2020/09/qualcomm-adds-new-5g-mobile-platform-snapdragon-7-series) | 否，預設規則清空 SA 頻段 | 尚未支援 |
-| Galaxy A42 5G | `SM-A426B` / BRI | 12 / 4.1 | `A426BXXU3DVG3` | `A426BXXU3DVG3` | [支援](https://www.qualcomm.com/news/releases/2020/09/qualcomm-adds-new-5g-mobile-platform-snapdragon-7-series) | 待確認，通用政策未列台灣限制 | 尚未支援 |
-| Galaxy A32 5G | `SM-A326BR` / BRI | 13 / 5.1 | `A326BRZHSECYB1` | `A326BRZHSECYB1` | [支援](https://www.mediatek.com/zh-tw/press-room/mediatek-announces-dimensity-720-its-newest-5g-chip-for-premium-5g-experiences-on-mid-tier-smartphones) | 待確認，尚未讀取 MTK 政策 | 尚未支援 |
+|---|---|---|---|---|:---:|:---:|:---:|
+| Galaxy S23 Ultra | `SM-S9180` / BRI | 16 / 8.0 | `S9180ZHS6EZA1` | `S9180ZCS6EZA1` | [✅ 是](https://www.qualcomm.com/smartphones/products/8-series/snapdragon-8-gen-2-mobile-platform) | ❌ 否 | ✅ 是 |
+| Galaxy S23+ | `SM-S9160` / BRI | 16 / 8.0 | `S9160ZHS6EZA1` | `S9160ZCS6EZA1` | [✅ 是](https://www.qualcomm.com/smartphones/products/8-series/snapdragon-8-gen-2-mobile-platform) | ❌ 否 | ❌ 否 |
+| Galaxy S21 Ultra | `SM-G9980` / BRI | 15 / 7.0 | `G9980ZHSGHZB1` | `G9980ZCSGHZB1` | [✅ 是](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/prod_brief_qcom_sd888_5g_1.pdf#page=2) | ✅ 是 | - |
+| Galaxy S21+ | `SM-G9960` / BRI | 15 / 7.0 | `G9960ZHUBHYD9` | `G9960ZCUBHYD9` | [✅ 是](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/prod_brief_qcom_sd888_5g_1.pdf#page=2) | ✅ 是 | - |
+| Galaxy S21 | `SM-G9910` / BRI | 15 / 7.0 | `G9910ZHSGHZB1` | `G9910ZCSGHZB1` | [✅ 是](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/prod_brief_qcom_sd888_5g_1.pdf#page=2) | ✅ 是 | - |
+| Galaxy S21 FE 5G | `SM-G9900` / BRI | 12 / 4.1 | `G9900ZHS3CVJ1` | `G9900ZHS3CVJ1` | [✅ 是](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/prod_brief_qcom_sd888_5g_1.pdf#page=2) | ❌ 否 | ❌ 否 |
+| Galaxy A52 5G | `SM-A5260` / BRI | 13 / 5.1 | `A5260ZHS4EWG1` | `A5260ZHU4EWE1` | [✅ 是](https://www.qualcomm.com/news/releases/2020/09/qualcomm-adds-new-5g-mobile-platform-snapdragon-7-series) | ❌ 否 | ❌ 否 |
+| Galaxy A42 5G | `SM-A426B` / BRI | 12 / 4.1 | `A426BXXU3DVG3` | `A426BXXU3DVG3` | [✅ 是](https://www.qualcomm.com/news/releases/2020/09/qualcomm-adds-new-5g-mobile-platform-snapdragon-7-series) | ❓ 待確認 | ❌ 否 |
+| Galaxy A32 5G | `SM-A326BR` / BRI | 13 / 5.1 | `A326BRZHSECYB1` | `A326BRZHSECYB1` | [✅ 是](https://www.mediatek.com/zh-tw/press-room/mediatek-announces-dimensity-720-its-newest-5g-chip-for-premium-5g-experiences-on-mid-tier-smartphones) | ❓ 待確認 | ❌ 否 |
 
-- **硬體支援**依數據機規格判斷，點選「支援」可查看晶片原廠資料。
-- **原廠政策**依本專案寫入前或唯讀取得的規則判斷。「是」表示符合條件時政策允許使用 SA 頻段。電信商是否開放該機型、門號是否開通、當地涵蓋與實際註冊需另行確認。[S21+ 測試機](TEST_RESULTS.md#s21-系列唯讀檢查)的 Bootloader 已解鎖，其六份政策檔與 S21 相同。
-- **專案修改**依現版腳本的機型與韌體限制判斷。S23+ 的六份檔案雖都符合 `Stock`，仍限唯讀。S21 Ultra 的政策結構不同，檢查時會顯示 `Unknown`。「尚未支援」的機型均使用獨立工具檢查。
+**原廠政策的三種狀態**
+
+- ✅ **是**　S21 Ultra、S21+ 和 S21 在台灣使用台灣 SIM 時，政策允許使用硬體支援的 SA 頻段。最後一欄以 `-` 表示無需修改這項政策。
+- ❌ **否**　適用於台灣的 SA 頻段清單為空。S23 Ultra、S23+ 使用台灣專用規則，S21 FE 5G、A52 5G 則套用共用的預設規則。
+- ❓ **待確認**　A42 5G 無卡時未讀到 EFS 中的電信商政策，A32 5G 尚未取得 MTK 政策。
+
+**專案修改**僅支援表列版本的 S23 Ultra，可套用與還原。S23+ 和 S21 Ultra 僅能檢查與備份，其餘機型使用獨立工具檢查。S23+ 的六份檔案均符合 `Stock`，S21 Ultra 因政策結構不同會顯示 `Unknown`。
+
+原廠政策依修改前或唯讀取得的檔案判斷。政策允許時，實際註冊仍取決於電信商是否開放該機型、門號是否開通及當地 SA 涵蓋。
 
 ## 事前準備
 

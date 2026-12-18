@@ -66,11 +66,11 @@ S21 Ultra 的台灣分支允許使用硬體頻段，先前插卡時的數據註�
 
 | 測試機 | `warranty_bit` | `flash.locked` | Verified Boot |
 |---|---|---|---|
-| S21+ | `1` | `0` | `orange` |
+| S21+ | `0` | `1` | `green` |
 | S21 | `0` | `1` | `green` |
 | S21 FE 5G | `0` | `1` | `green` |
 
-上述為 Android 回報值。S21+ 的 Bootloader 顯示已解鎖，未獨立驗證其原廠映像完整性、實體 Knox 熔絲或 Root 狀態。
+S21+ 採用 12 月 18 日 17:40 讀取的台版 `SM-G9960`（AP `G9960ZHUBHYD9`、CP `G9960ZCUBHYD9`）。兩次檢查均回報 Bootloader 已鎖定。表中數值來自 Android 系統屬性，未獨立驗證實體 Knox 熔絲或 Root 狀態。
 
 ## A 系列唯讀檢查
 
