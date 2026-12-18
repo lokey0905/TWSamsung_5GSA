@@ -11,11 +11,11 @@
 > [!IMPORTANT]
 > **目前進度（2026-12-18）**
 >
-> - S23 Ultra 免 Root 寫入兩項修改後，重插同一張中華電信 SIM，修改都保留。
-> - S23 Ultra 重插後仍為 **5G NSA**。S23+ 四次均註冊 LTE，顯示 `NR_NSA`。兩支都**未觀察到 5G SA 註冊**。
-> - **S23+ 已完成兩次實機唯讀備份**，六份 XML 均與本版 S23 Ultra 原廠檔逐位元組相同。S23+ 仍限檢查與備份。
-> - S23 Ultra 的實機寫入使用先前的單次測試程式。本版腳本已實測 S23+ 的 `Backup`，套用與還原僅做過離線及模擬測試。
-> - 本工具不會新增 One UI 選單，也不會替你開通電信商的 SA 服務。
+> S23 Ultra 重插同一張 SIM 後仍保留兩項修改，當時連線為 **5G NSA**。重啟後兩次讀回時均無卡。各機型尚未實測到 SA 註冊，詳見[實測紀錄](TEST_RESULTS.md)。
+>
+> **測試地點的 5G SA 涵蓋尚未確認。** 電信商可能尚未在當地部署 SA 網路。僅憑未連上 SA，無法判定政策寫入失敗或手機硬體不支援 SA。
+>
+> 實機寫入使用先前的單次測試程式。本版腳本已在 S23 Ultra 和 S23+ 實測 `Backup`，`Apply` 與 `Restore` 僅通過離線及模擬測試。工具不會新增 One UI 選單或開通電信商的 SA 服務。
 
 ## 目錄
 
@@ -27,8 +27,9 @@
 - [安全檢查與中斷處理](#安全檢查與中斷處理)
 - [離線模式與測試](#離線模式與測試)
 - [如何確認真的連上 SA](#如何確認真的連上-sa)
-- [實測紀錄](#實測紀錄)
+- [實測紀錄](TEST_RESULTS.md)
 - [專案結構](#專案結構)
+- [參考來源](#參考來源)
 
 ## 修改內容
 
@@ -64,13 +65,23 @@
 
 ## 支援機型
 
-| 機型 | 型號 / CSC | Android / One UI | AP | CP（基頻） | 腳本可做的事 |
-|---|---|---|---|---|---|
-| Galaxy S23 Ultra | `SM-S9180` / BRI | 16 / 8.0 | `S9180ZHS6EZA1` | `S9180ZCS6EZA1` | 檢查、備份、套用、還原。**唯一可寫入的組合。** |
-| Galaxy S23+ | `SM-S9160` / BRI | 16 / 8.0 | `S9160ZHS6EZA1` | `S9160ZCS6EZA1` | 僅檢查、備份。實機兩次讀回的六份檔案均為 `Stock`。 |
-| Galaxy S21 Ultra | `SM-G9980` / BRI | 15 / 7.0 | `G9980ZHSGHZB1` | `G9980ZCSGHZB1` | 僅檢查、備份。原廠政策結構不同，會顯示 `Unknown`。 |
+以下比較限於表列的台版韌體。**目前只有指定版本的 S23 Ultra 可透過本專案修改 SA 政策。** 各機型的插卡狀態與網路取樣收錄於[實測紀錄](TEST_RESULTS.md#各機型實測結果)。
 
-上表版本皆為實機讀值。`Stock` 只代表檔案內容符合參考雜湊。即使 S23+ 六份檔案都相同，腳本仍會依型號與韌體限制寫入。
+| 機型 | 型號 / CSC | Android / One UI | AP | CP（基頻） | 硬體支援 SA | 原廠政策允許在台連接 SA | 本專案可修改 SA 政策 |
+|---|---|---|---|---|---|---|---|
+| Galaxy S23 Ultra | `SM-S9180` / BRI | 16 / 8.0 | `S9180ZHS6EZA1` | `S9180ZCS6EZA1` | [支援](https://www.qualcomm.com/smartphones/products/8-series/snapdragon-8-gen-2-mobile-platform) | 否，台灣 SA 頻段為空 | **可修改、還原** |
+| Galaxy S23+ | `SM-S9160` / BRI | 16 / 8.0 | `S9160ZHS6EZA1` | `S9160ZCS6EZA1` | [支援](https://www.qualcomm.com/smartphones/products/8-series/snapdragon-8-gen-2-mobile-platform) | 否，台灣 SA 頻段為空 | 否，僅檢查與備份 |
+| Galaxy S21 Ultra | `SM-G9980` / BRI | 15 / 7.0 | `G9980ZHSGHZB1` | `G9980ZCSGHZB1` | [支援](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/prod_brief_qcom_sd888_5g_1.pdf#page=2) | 是，台灣 SIM 在台灣時 | 否，僅檢查與備份 |
+| Galaxy S21+ | `SM-G9960` / BRI | 15 / 7.0 | `G9960ZHSFHYL1` | `G9960ZCSFHYL1` | [支援](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/prod_brief_qcom_sd888_5g_1.pdf#page=2) | 是，台灣 SIM 在台灣時 | 尚未支援 |
+| Galaxy S21 | `SM-G9910` / BRI | 15 / 7.0 | `G9910ZHSGHZB1` | `G9910ZCSGHZB1` | [支援](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/prod_brief_qcom_sd888_5g_1.pdf#page=2) | 是，台灣 SIM 在台灣時 | 尚未支援 |
+| Galaxy S21 FE 5G | `SM-G9900` / BRI | 12 / 4.1 | `G9900ZHS3CVJ1` | `G9900ZHS3CVJ1` | [支援](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/prod_brief_qcom_sd888_5g_1.pdf#page=2) | 否，預設規則清空 SA 頻段 | 尚未支援 |
+| Galaxy A52 5G | `SM-A5260` / BRI | 13 / 5.1 | `A5260ZHS4EWG1` | `A5260ZHU4EWE1` | [支援](https://www.qualcomm.com/news/releases/2020/09/qualcomm-adds-new-5g-mobile-platform-snapdragon-7-series) | 否，預設規則清空 SA 頻段 | 尚未支援 |
+| Galaxy A42 5G | `SM-A426B` / BRI | 12 / 4.1 | `A426BXXU3DVG3` | `A426BXXU3DVG3` | [支援](https://www.qualcomm.com/news/releases/2020/09/qualcomm-adds-new-5g-mobile-platform-snapdragon-7-series) | 待確認，通用政策未列台灣限制 | 尚未支援 |
+| Galaxy A32 5G | `SM-A326BR` / BRI | 13 / 5.1 | `A326BRZHSECYB1` | `A326BRZHSECYB1` | [支援](https://www.mediatek.com/zh-tw/press-room/mediatek-announces-dimensity-720-its-newest-5g-chip-for-premium-5g-experiences-on-mid-tier-smartphones) | 待確認，尚未讀取 MTK 政策 | 尚未支援 |
+
+- **硬體支援**依數據機規格判斷，點選「支援」可查看晶片原廠資料。
+- **原廠政策**依本專案寫入前或唯讀取得的規則判斷。「是」表示符合條件時政策允許使用 SA 頻段。電信商是否開放該機型、門號是否開通、當地涵蓋與實際註冊需另行確認。[S21+ 測試機](TEST_RESULTS.md#s21-系列唯讀檢查)的 Bootloader 已解鎖，其六份政策檔與 S21 相同。
+- **專案修改**依現版腳本的機型與韌體限制判斷。S23+ 的六份檔案雖都符合 `Stock`，仍限唯讀。S21 Ultra 的政策結構不同，檢查時會顯示 `Unknown`。「尚未支援」的機型均使用獨立工具檢查。
 
 ## 事前準備
 
@@ -243,26 +254,7 @@ pwsh -NoProfile -File .\tests\Transport.Tests.ps1 -OriginalDirectory .\sample -T
 
 依 [Android 網路類型定義](https://developer.android.com/reference/android/telephony/TelephonyManager#NETWORK_TYPE_NR)，NSA 的數據制式仍會回報 LTE。[`NR_NSA` 顯示規則](https://developer.android.com/reference/android/telephony/TelephonyDisplayInfo#OVERRIDE_NETWORK_TYPE_NR_NSA) 也涵蓋具備雙連線能力的 LTE 網路，單憑這個值無法確認當下有 NR 副連線。
 
-- **S23 Ultra** 重插後回報 `HOME / LTE`、`NR_NSA`，實體通道同時列出 LTE 主連線和 NR 副連線，確認當時為 NSA。
-- **S23+** 使用中華電信 `46692`。四次取樣均為 `HOME / LTE`、`NR_NSA`，實體通道只列出 LTE B3 主連線。取樣期間未觀察到 NR 副連線或 SA 註冊。
-
-## 實測紀錄
-
-實機資料來自 2026-12-11 與 2026-12-18 的檢查及修改紀錄。
-
-| 機型與階段 | 台灣分支條件 | SA 頻段 | 換卡刷新 | 結果 |
-|---|---|---|---|---|
-| S23 Ultra 原廠 | 所在地 MCC 466 | `base="none"`（清單為空），NSA 頻段保留 | `true` | 台灣分支沒有可用的 SA 頻段 |
-| S23 Ultra 第一輪 | 無卡時只改 SA | `none → hardware` | `true` | 插卡後 `carrier_policy.xml` 回到原值，六份檔案均與原廠相同，連線 NSA |
-| S23 Ultra 第二輪 | 插卡時先改 SA，再改刷新 | `none → hardware` | `true → false` | 同卡重插後兩次重讀都保留修改，連線 NSA |
-| S23+ 原廠 | 所在地 MCC 466 | `base="none"`（SA 清單為空），NSA 頻段保留 | `true` | 兩次唯讀備份均與 S23 Ultra 原廠相同。LTE 註冊，顯示 `NR_NSA`，未見 SA |
-| S21 Ultra 原廠 | SIM 與所在地 MCC 皆為 466 | `rf_bands base="hardware"`（整組硬體頻段） | `true` | LTE 註冊並顯示 NR_NSA，未見 SA |
-
-**尚未釐清的事**
-
-- 兩輪的插卡時機和刷新值都不同，無法單獨證明是 `refresh_on_sim_change=false` 讓修改沒被覆寫。
-- S23 Ultra 尚未測試換另一張 SIM、重新開機或更新韌體後修改是否保留。S23+ 未測試政策寫入或還原。
-- 尚未獨立確認測試地點的中華電信 SA 涵蓋，無法單憑上述取樣判定未註冊 SA 的原因。
+[查看 S23 Ultra 同卡重插與重啟的讀回結果](TEST_RESULTS.md#s23-ultra-兩輪測試) · [了解換卡覆寫與 SA 註冊的關係](TEST_RESULTS.md#換卡覆寫與-sa-註冊)
 
 ## 專案結構
 
@@ -272,4 +264,11 @@ src/Policy.ps1            雜湊清單、等長修改與 XML 驗證
 src/Device.ps1            ADB 狀態讀取、COM 埠配對、寫入前檢查
 src/SamsungPolicyPort.cs  DIAG 序列埠的 EFS 讀寫
 tests/                    離線與模擬傳輸測試
+TEST_RESULTS.md           各機型實測紀錄、換卡與重啟比對
 ```
+
+## 參考來源
+
+- [gsmboy.tsai 的 Facebook 貼文](https://www.facebook.com/gsmboy.tsai/posts/pfbid035LdkJm1sx7xUcpQ4uoExUbtk2P39ZdYDDt4snyakY363gA1t9sjBhNhXCmyqaWsTl)
+- [Android 行動網路類型](https://developer.android.com/reference/android/telephony/TelephonyManager#NETWORK_TYPE_NR)與 [5G NSA 顯示規則](https://developer.android.com/reference/android/telephony/TelephonyDisplayInfo#OVERRIDE_NETWORK_TYPE_NR_NSA)
+- [3GPP TS 27.007](https://www.etsi.org/deliver/etsi_ts/127000_127099/127007/18.06.00_60/ts_127007v180600p.pdf) 第 5.9 與 10.1.47 節，說明 `WS46` 與 `C5GREG` 查詢
