@@ -1,6 +1,6 @@
 # 5G SA 實測紀錄
 
-[回到支援機型與韌體表](README.md#支援機型) · [S23 Ultra 兩輪測試](#s23-ultra-兩輪測試) · [換卡覆寫與 SA 註冊](#換卡覆寫與-sa-註冊) · [S21 系列](#s21-系列唯讀檢查) · [A 系列](#a-系列唯讀檢查)
+[回到支援機型與韌體表](README.md#支援機型) · [S23 Ultra 兩輪測試](#s23-ultra-兩輪測試) · [換卡覆寫與 SA 註冊](#換卡覆寫與-sa-註冊) · [S21 系列](#s21-系列唯讀檢查) · [Z Flip3 5G](#z-flip3-5g-插卡複核) · [A 系列](#a-系列唯讀檢查)
 
 **S23 Ultra 第二輪重插同一張 SIM 後，兩項修改都還在，當時連線為 5G NSA。** 重啟後兩次讀回仍與修改版一致，但兩槽皆無卡。這批實測尚未確認任何一支手機成功註冊 5G SA。
 
@@ -9,19 +9,23 @@
 
 ## 各機型實測結果
 
-紀錄來自 2026-12-11 與 2026-12-18，時間均為台灣時間。下表列出本專案修改前或唯讀取得的規則。「換卡刷新」指 `policies.xml` 中載入 `carrier_policy.xml` 的 `refresh_on_sim_change` 值。無卡時可檢查檔案，插卡後實際載入的政策仍需複核。
+**測試用 SIM 卡**　測試門號使用中華電信（PLMN `46692`），已換發新版加密 SIM 卡（[SUCI 卡](https://www.cht.com.tw/home/consumer/mobservice/basic/950)）。換卡資訊由測試者提供。無卡取樣與 A52 5G 的網路狀態紀錄均未使用這張測試卡。
+
+紀錄來自 2026-12-11、2026-12-18 與 2026-12-19，時間均為台灣時間。下表列出本專案修改前或唯讀取得的規則。「換卡刷新」指 `policies.xml` 中載入 `carrier_policy.xml` 的 `refresh_on_sim_change` 值。無卡時可檢查檔案，插卡後實際載入的政策仍需複核。
 
 | 機型 | 台灣適用條件 | SA 頻段 | 換卡刷新 | 實機觀察 |
 |---|---|---|---|---|
 | S23 Ultra | 所在地 MCC 466 | SA 清單為空，保留 NSA | `true` | 第二輪改為 `hardware` 和 `false`，同卡重插後仍為 NSA |
 | S23+ | 所在地 MCC 466 | SA 清單為空，保留 NSA | `true` | 兩次唯讀備份均與 S23 Ultra 原廠相同，四次數據註冊均為 LTE |
+| S23 FE | 所在地 MCC 466 走預設分支 | SA 清單為空，保留 NSA | `true` | 無卡，兩次讀回的六份 XML 一致，未驗證 SA 註冊 |
 | S21 Ultra | SIM 與所在地 MCC 均為 466 | `rf_bands base="hardware"` | `true` | 插卡後註冊 LTE，顯示 `NR_NSA`，未見 SA |
 | S21+ | SIM 與所在地 MCC 均為 466 | `rf_bands base="hardware"` | `true` | 無卡，未驗證 SA 註冊。六份檔案與 S21 相同 |
 | S21 | SIM 與所在地 MCC 均為 466 | `rf_bands base="hardware"` | `true` | 無卡，未驗證 SA 註冊 |
 | S21 FE 5G | 所在地 MCC 466 走預設分支 | SA 清單為空，保留 NSA | `true` | 無卡，未驗證 SA 註冊。電信商政策與 A52 5G 相同 |
-| A52 5G | 所在地 MCC 466 走預設分支 | SA 清單為空，保留 NSA | `true` | 插卡後 PS/WWAN 回報 `DENIED / LTE`，未見 SA 註冊 |
-| A42 5G | ROW 通用政策未列台灣專用規則 | 整組硬體頻段，未單獨指定 SA | `true` | 無卡，EFS 查無電信商政策，插卡後待確認 |
-| A32 5G | 尚未取得 MTK 政策 | 未確認 | 未確認 | 無卡，5G 查詢未取得有效數值 |
+| Z Flip3 5G | 所在地 MCC 466 走預設分支 | SA 清單為空，保留 NSA | `true` | 插卡後讀到電信商政策，六次數據註冊均為 `HOME / LTE` |
+| A52 5G | 所在地 MCC 466 走預設分支 | SA 清單為空，保留 NSA | `true` | 未進行指定門號的插卡測試，SA 註冊待驗證 |
+| A42 5G | 台灣適用 ROW 通用政策，預設數據卡 | 以硬體頻段為基準，保留 SA | `true` | 插卡後兩次讀到與 ROW 相同的政策，六次取樣均為 `HOME / LTE` |
+| A32 5G | 尚未取得 MTK 政策 | 未確認 | 未確認 | 插卡後六次取樣均為 `HOME / LTE`，未見 SA 註冊 |
 
 ## S23 Ultra 兩輪測試
 
@@ -45,11 +49,11 @@
 
 **第一輪能確認哪個檔案恢復原值？** 只有 `carrier_policy.xml` 曾被修改，插卡後該檔確實恢復原值。其餘五份一直與原廠相同。僅憑比對結果無法知道有幾份檔案被重寫，也無法追溯寫入來源。
 
-**是否由 `mcfg_sw.mbn` 寫回？** 目前沒有 S23 Ultra 在插卡時啟用哪份 MBN 或由哪個程序寫入 EFS 的紀錄。A52 5G 的 ROW 設定檔確實包含與 EFS 相同的電信商政策，A42 5G 的 ROW 設定檔也含有政策，但無卡時 EFS 找不到該檔。這兩個樣本能確認 MBN 可包含政策，無法據此判定 S23 Ultra 的回寫機制。
+**是否由 `mcfg_sw.mbn` 寫回？** 目前沒有 S23 Ultra 在插卡時啟用哪份 MBN 或由哪個程序寫入 EFS 的紀錄。A52 5G 的 ROW 設定檔確實包含與 EFS 相同的電信商政策，A42 5G 無卡時 EFS 查無該檔，插卡後讀到的內容與 ROW 設定檔中的政策完全相同。這些比對無法確認是哪個程序寫入，也無法據此判定 S23 Ultra 的回寫機制。
 
 **第二輪為什麼仍是 NSA？** 兩次觀察到 NSA 時，EFS 中兩項修改都還在，沒有證據支持「檔案已恢復原廠」造成這次連不上 SA。讀回只能確認儲存內容，無法證明基頻已重新載入並採用修改後的分支。測試地點的 SA 涵蓋也尚未獨立確認。
 
-**換新卡還會覆寫嗎？** 兩輪的插卡時機與換卡刷新值都不同，無法單獨判斷 `refresh_on_sim_change="false"` 的效果。這次只驗證了同卡重插與重啟後無卡時的檔案內容。換另一張 SIM（含新版 SA 卡）、帶卡重啟、更新韌體後是否保留均待驗證。
+**換另一張 SIM 會覆寫政策嗎？** 兩輪的插卡時機與換卡刷新值都不同，無法單獨判斷 `refresh_on_sim_change="false"` 的效果。第二輪重插的是同一張中華電信測試卡，重啟後兩次讀回時均無卡。改用另一張 SIM、帶卡重啟或更新韌體後是否保留修改，仍待驗證。
 
 ### 後續驗證方式
 
@@ -72,14 +76,44 @@ S21 Ultra 的台灣分支允許使用硬體頻段，先前插卡時的數據註�
 
 S21+ 採用 12 月 18 日 17:40 讀取的台版 `SM-G9960`（AP `G9960ZHUBHYD9`、CP `G9960ZCUBHYD9`）。兩次檢查均回報 Bootloader 已鎖定。表中數值來自 Android 系統屬性，未獨立驗證實體 Knox 熔絲或 Root 狀態。
 
+## Z Flip3 5G 插卡複核
+
+2026-12-19，台版 `SM-F7110`，基頻 `F7110ZCS5FWK2`。插入中華電信 SIM（`46692`）後，以一般 ADB Shell 配對 USB 診斷介面，分兩次唯讀檢查。未使用 Root、修改網路設定或寫入 EFS。
+
+| EFS 檔案 | 無卡時 | 插卡後兩次讀取 |
+|---|---|---|
+| `carrier_policy.xml` | 查無檔案 | 均讀到 3,727 位元組，內容相同 |
+| `disable_sa_ndds.xml` | 查無檔案 | 仍查無檔案（`errno=2`） |
+| `policies.xml`、`pre.xml`、`generic_band_restrictions.xml`、`lte_feature_restrictions.xml` | 可讀取 | 四份均與無卡時逐位元組相同 |
+
+**台灣 SA 政策**　`carrier_policy.xml` 第 101 行註解明列 `TW disable 5G SA`。第 15 行定義台灣 MCC 466，但第 80–135 行的選擇規則沒有引用 `tw_mccs`。所在地為台灣時，第 126 行套用 `rf_bands_no_SA_roam`，第 46–47 行清空 SA 頻段並保留 NSA 硬體頻段。S23 FE 無卡時讀到的政策也有相同的台灣適用規則。
+
+**網路取樣**　22:00:55 至 22:01:12 的六次取樣均為 PS/WWAN `HOME / LTE`，顯示 `NR_NSA`。實體通道只列出 LTE 主連線，未觀察到 NR 副連線或 SA 註冊。
+
+`policies.xml` 第 13 行要求換卡刷新。這次確認插卡後可以讀到電信商政策，尚無法確定檔案來源、寫入時間或基頻實際採用的分支。
+
 ## A 系列唯讀檢查
 
 三支手機均以主腳本以外的工具檢查，未寫入基頻政策。A52 和 A42 先透過 USB DIAG 讀取 EFS，再以既有的 Root 權限核對原廠韌體。三支都未觀察到台灣 SA 註冊成功。
 
 **A52 5G** 的 `carrier_policy.xml` 第 14 行把 466 列入 `hktw_mccs`，但選擇頻段時只比對測試 MCC 和 460。因此在台灣會選用第 104 行指定的共用預設清單，第 43–44 行清空 SA 頻段並保留 NSA。這份清單也涵蓋其他地區，不能直接套用 S23 Ultra 的台灣專用修改。
 
-兩次讀取的五份 XML 一致。`policies.xml` 第 10 行啟用換卡刷新，未列出主腳本需要的 `pre.xml`，實機也查無該檔。EFS 的 `carrier_policy.xml` 與 ROW 韌體檔 `mcfg_sw.mbn` 內的政策逐位元組相同（3,032 位元組）。尚未確認當下實際載入的 MBN。前三次取樣及後續複核均顯示 LTE 資料註冊遭拒。複核時的 `rejectCause=8` 無法證明手機曾嘗試註冊 SA。
+兩次讀取的五份 XML 一致。`policies.xml` 第 10 行啟用換卡刷新，未列出主腳本需要的 `pre.xml`，實機也查無該檔。EFS 的 `carrier_policy.xml` 與 ROW 韌體檔 `mcfg_sw.mbn` 內的政策逐位元組相同（3,032 位元組）。尚未確認當下實際載入的 MBN。
 
-**A42 5G** 無卡時兩次都讀到四份 XML，內容與 A52 的對應檔案相同。`policies.xml` 列出 `carrier_policy.xml`，但 EFS 兩次都找不到該檔。從 ROW 韌體取出的 748 位元組通用政策將 `rf_bands` 和 `rat_capability` 都設為 `hardware`，註解另提到機型專用政策。硬體篩選檔排除 SA 毫米波，雙卡規則會清空非預設行動數據卡的 SA 清單。仍需插入台灣 SIM 核對實際套用的規則。
+A52 5G 本次未進行指定門號的插卡測試。Android 回報 `gsm.sim.state=LOADED,ABSENT`，三次 PS/WWAN 取樣均為 `DENIED / LTE`。這些狀態無法確認實體插卡情況，也無法證明手機曾嘗試註冊 SA。
 
-**A32 5G** 使用聯發科 `MT6853V/NZA`。在 USBSettings 選用 `DM + ACM + ADB` 後，Android 回報 `acm,dm,adb`。Windows 辨識出 ACM、`DiagSerd / MI_02` 和 ADB。ACM 的基本 `AT` 回覆 `OK`，查詢 `C5GREG` 和 `WS46` 則回覆 `+CME ERROR`。未對 DM 埠發送指令，僅憑驅動名稱無法確認 Qualcomm EFS 協定相容性。
+**A42 5G**（`SM-A426B`，基頻 `A426BXXU3DVG3`）在 12 月 18 日無卡時，兩次都讀到四份 XML，均與 A52 的對應檔案相同。12 月 19 日插入中華電信 SIM（`46692`）後，以一般 ADB Shell 和 USB DIAG 做了兩次唯讀複核，未使用 Root。
+
+| A42 5G 的 EFS 檔案 | 無卡時 | 插卡後 |
+|---|---|---|
+| `carrier_policy.xml` | 兩次均查無檔案 | 兩次都讀到 748 位元組，與先前從 ROW 的 `mcfg_sw.mbn` 取出的政策逐位元組相同 |
+| `policies.xml`、`generic_band_restrictions.xml`、`disable_sa_ndds.xml`、`lte_feature_restrictions.xml` | 可讀取 | 四份內容均與無卡時相同 |
+| `pre.xml` | 查無檔案 | 仍查無檔案 |
+
+`carrier_policy.xml` 第 11–12 行將 `rf_bands` 和 `rat_capability` 都設為 `hardware`，未針對台灣 MCC 466 清空 SA 清單。台灣適用的通用頻段規則保留目前的 SA 頻段。硬體篩選檔排除 SA 毫米波，雙卡規則只清空非預設數據卡的 SA 清單。本次確認使用中的數據卡與預設數據卡一致。
+
+22:24:10 至 22:24:25 的六次取樣均為 PS/WWAN `HOME / LTE`，顯示 `NR_NSA`。實體通道只列出 LTE 主連線，未觀察到 NR 副連線或 SA 註冊。表中的「✅ 是」僅表示已讀政策允許預設數據卡使用 SA 頻段。
+
+**A32 5G** 使用聯發科 `MT6853V/NZA`。在 USBSettings 選用 `DM + ACM + ADB` 後，Android 回報 `acm,dm,adb`。Windows 辨識出 ACM、`DiagSerd / MI_02` 和 ADB。無卡與插卡時的 ACM 查詢均未取得有效的 5G 註冊狀態或可用制式清單。基本 `AT` 回覆 `OK`，插卡後複核 `C5GREG` 和 `WS46` 仍收到 `+CME ERROR`。未對 DM 埠發送指令。
+
+12 月 19 日插入中華電信 SIM（`46692`）後，22:14:33 至 22:15:45 的六次取樣均為 PS/WWAN `HOME / LTE`，顯示 `NR_NSA`。實體通道只列出 LTE 主連線，未觀察到 NR 副連線或 SA 註冊。無卡與插卡時的 `carrier_nr_availabilities_int_array` 均為 `[1, 2]`，這也可能是 [Android 預設值](https://developer.android.com/reference/android/telephony/CarrierConfigManager#KEY_CARRIER_NR_AVAILABILITIES_INT_ARRAY)。目前仍無法判定台灣 SA 政策。
