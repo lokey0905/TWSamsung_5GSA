@@ -9,7 +9,7 @@
 - **寫入前先核對**六份檔案的雜湊、機型、韌體、開機與 SIM 狀態。各項條件見[事前準備](#事前準備)。
 
 > [!IMPORTANT]
-> **目前進度（2026-12-19）**
+> **目前進度（2026-12-20）**
 >
 > **測試 SIM**　測試門號使用中華電信（`46692`），已換發支援用戶身分加密保護的[新版 SIM 卡（SUCI 卡）](https://www.cht.com.tw/home/consumer/mobservice/basic/950)。
 >
@@ -79,14 +79,14 @@
 | Galaxy S21 | `SM-G9910` / BRI | 15 / 7.0 | `G9910ZHSGHZB1` | `G9910ZCSGHZB1` | [✅ 是](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/prod_brief_qcom_sd888_5g_1.pdf#page=2) | ✅ 是 | - |
 | Galaxy S21 FE 5G | `SM-G9900` / BRI | 12 / 4.1 | `G9900ZHS3CVJ1` | `G9900ZHS3CVJ1` | [✅ 是](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/prod_brief_qcom_sd888_5g_1.pdf#page=2) | ❌ 否 | ❌ 否 |
 | Galaxy Z Flip3 5G | `SM-F7110` / BRI | 13 / 5.1.1 | `F7110ZSS5FWK2` | `F7110ZCS5FWK2` | [✅ 是](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/prod_brief_qcom_sd888_5g_1.pdf#page=2) | ❌ 否 | ❌ 否 |
-| Galaxy A52 5G | `SM-A5260` / BRI | 13 / 5.1 | `A5260ZHS4EWG1` | `A5260ZHU4EWE1` | [✅ 是](https://www.qualcomm.com/news/releases/2020/09/qualcomm-adds-new-5g-mobile-platform-snapdragon-7-series) | ❌ 否 | ❌ 否 |
+| Galaxy A52 5G | `SM-A5260` / BRI | 14 / 6.1 | `A5260ZHSCGYC1` | `A5260ZHSCGYC1` | [✅ 是](https://www.qualcomm.com/news/releases/2020/09/qualcomm-adds-new-5g-mobile-platform-snapdragon-7-series) | ❌ 否 | ❌ 否 |
 | Galaxy A42 5G | `SM-A426B` / BRI | 12 / 4.1 | `A426BXXU3DVG3` | `A426BXXU3DVG3` | [✅ 是](https://www.qualcomm.com/news/releases/2020/09/qualcomm-adds-new-5g-mobile-platform-snapdragon-7-series) | ✅ 是 | - |
 | Galaxy A32 5G | `SM-A326BR` / BRI | 13 / 5.1 | `A326BRZHSECYB1` | `A326BRZHSECYB1` | [✅ 是](https://www.mediatek.com/zh-tw/press-room/mediatek-announces-dimensity-720-its-newest-5g-chip-for-premium-5g-experiences-on-mid-tier-smartphones) | ❓ 待確認 | ❌ 否 |
 
 **原廠政策的三種狀態**
 
 - ✅ **是**　S21 Ultra、S21+ 和 S21 在台灣使用台灣 SIM 時，政策允許使用硬體支援的 SA 頻段。[A42 5G](TEST_RESULTS.md#a-系列唯讀檢查) 插入中華電信 SIM 後讀到的政策也保留預設數據卡的 SA 頻段。最後一欄以 `-` 表示無需修改這項政策。
-- ❌ **否**　適用於台灣的 SA 頻段清單為空。S23 Ultra、S23+ 使用台灣專用規則，S23 FE、S21 FE 5G、[Z Flip3 5G](TEST_RESULTS.md#z-flip3-5g-插卡複核) 和 A52 5G 則套用共用的預設規則。
+- ❌ **否**　適用於台灣的 SA 頻段清單為空。S23 Ultra、S23+ 使用台灣專用規則，S23 FE、S21 FE 5G、[Z Flip3 5G](TEST_RESULTS.md#z-flip3-5g-插卡複核) 和 [A52 5G](TEST_RESULTS.md#a-系列唯讀檢查) 則套用共用的預設規則。
 - ❓ **待確認**　[A32 5G](TEST_RESULTS.md#a-系列唯讀檢查) 已插卡測試，尚未取得能判定台灣 SA 限制的聯發科基頻政策。
 
 **專案修改**僅支援表列版本的 S23 Ultra，可套用與還原。S23+ 和 S21 Ultra 僅能檢查與備份，其餘機型使用獨立工具檢查。S23+ 的六份檔案均符合 `Stock`，S21 Ultra 因政策結構不同會顯示 `Unknown`。

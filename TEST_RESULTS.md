@@ -9,9 +9,9 @@
 
 ## 各機型實測結果
 
-**測試用 SIM 卡**　測試門號使用中華電信（PLMN `46692`），已換發新版加密 SIM 卡（[SUCI 卡](https://www.cht.com.tw/home/consumer/mobservice/basic/950)）。換卡資訊由測試者提供。無卡取樣與 A52 5G 的網路狀態紀錄均未使用這張測試卡。
+**測試用 SIM 卡**　測試門號使用中華電信（PLMN `46692`），已換發新版加密 SIM 卡（[SUCI 卡](https://www.cht.com.tw/home/consumer/mobservice/basic/950)）。換卡資訊由測試者提供。兩支 A52 5G 中，只有搭載 Android 14 的手機使用這張測試卡。
 
-紀錄來自 2026-12-11、2026-12-18 與 2026-12-19，時間均為台灣時間。下表列出本專案修改前或唯讀取得的規則。「換卡刷新」指 `policies.xml` 中載入 `carrier_policy.xml` 的 `refresh_on_sim_change` 值。無卡時可檢查檔案，插卡後實際載入的政策仍需複核。
+紀錄來自 2026-12-11、2026-12-18、2026-12-19 與 2026-12-20，時間均為台灣時間。下表列出本專案修改前或唯讀取得的規則。「換卡刷新」指 `policies.xml` 中載入 `carrier_policy.xml` 的 `refresh_on_sim_change` 值。無卡時可檢查檔案，插卡後實際載入的政策仍需複核。
 
 | 機型 | 台灣適用條件 | SA 頻段 | 換卡刷新 | 實機觀察 |
 |---|---|---|---|---|
@@ -23,7 +23,7 @@
 | S21 | SIM 與所在地 MCC 均為 466 | `rf_bands base="hardware"` | `true` | 無卡，未驗證 SA 註冊 |
 | S21 FE 5G | 所在地 MCC 466 走預設分支 | SA 清單為空，保留 NSA | `true` | 無卡，未驗證 SA 註冊。電信商政策與 A52 5G 相同 |
 | Z Flip3 5G | 所在地 MCC 466 走預設分支 | SA 清單為空，保留 NSA | `true` | 插卡後讀到電信商政策，六次數據註冊均為 `HOME / LTE` |
-| A52 5G | 所在地 MCC 466 走預設分支 | SA 清單為空，保留 NSA | `true` | 未進行指定門號的插卡測試，SA 註冊待驗證 |
+| A52 5G | 所在地 MCC 466 走預設分支 | SA 清單為空，保留 NSA | `true` | Android 14 插卡後讀到與 Android 13 相同的電信商政策，六次取樣均為 `HOME / LTE` |
 | A42 5G | 台灣適用 ROW 通用政策，預設數據卡 | 以硬體頻段為基準，保留 SA | `true` | 插卡後兩次讀到與 ROW 相同的政策，六次取樣均為 `HOME / LTE` |
 | A32 5G | 尚未取得 MTK 政策 | 未確認 | 未確認 | 插卡後六次取樣均為 `HOME / LTE`，未見 SA 註冊 |
 
@@ -49,7 +49,7 @@
 
 **第一輪能確認哪個檔案恢復原值？** 只有 `carrier_policy.xml` 曾被修改，插卡後該檔確實恢復原值。其餘五份一直與原廠相同。僅憑比對結果無法知道有幾份檔案被重寫，也無法追溯寫入來源。
 
-**是否由 `mcfg_sw.mbn` 寫回？** 目前沒有 S23 Ultra 在插卡時啟用哪份 MBN 或由哪個程序寫入 EFS 的紀錄。A52 5G 的 ROW 設定檔確實包含與 EFS 相同的電信商政策，A42 5G 無卡時 EFS 查無該檔，插卡後讀到的內容與 ROW 設定檔中的政策完全相同。這些比對無法確認是哪個程序寫入，也無法據此判定 S23 Ultra 的回寫機制。
+**是否由 `mcfg_sw.mbn` 寫回？** 目前沒有 S23 Ultra 在插卡時啟用哪份 MBN 或由哪個程序寫入 EFS 的紀錄。A52 5G（Android 13）的 ROW 設定檔包含與 EFS 相同的電信商政策，A42 5G 無卡時 EFS 查無該檔，插卡後讀到的內容與 ROW 設定檔中的政策完全相同。這些比對無法確認是哪個程序寫入，也無法據此判定 S23 Ultra 的回寫機制。
 
 **第二輪為什麼仍是 NSA？** 兩次觀察到 NSA 時，EFS 中兩項修改都還在，沒有證據支持「檔案已恢復原廠」造成這次連不上 SA。讀回只能確認儲存內容，無法證明基頻已重新載入並採用修改後的分支。測試地點的 SA 涵蓋也尚未獨立確認。
 
@@ -94,15 +94,24 @@ S21+ 採用 12 月 18 日 17:40 讀取的台版 `SM-G9960`（AP `G9960ZHUBHYD9`�
 
 ## A 系列唯讀檢查
 
-三支手機均以主腳本以外的工具檢查，未寫入基頻政策。A52 和 A42 先透過 USB DIAG 讀取 EFS，再以既有的 Root 權限核對原廠韌體。三支都未觀察到台灣 SA 註冊成功。
+A 系列三款機型均以主腳本以外的工具唯讀檢查，未寫入基頻政策，也未觀察到 SA 註冊。僅在核對 A52 5G（Android 13）與 A42 5G 的原廠韌體時使用既有的 Root 權限。
 
-**A52 5G** 的 `carrier_policy.xml` 第 14 行把 466 列入 `hktw_mccs`，但選擇頻段時只比對測試 MCC 和 460。因此在台灣會選用第 104 行指定的共用預設清單，第 43–44 行清空 SA 頻段並保留 NSA。這份清單也涵蓋其他地區，不能直接套用 S23 Ultra 的台灣專用修改。
+**A52 5G（`SM-A5260` / BRI）**　兩支手機的 `carrier_policy.xml` 逐位元組相同（3,032 位元組）。[支援機型表](README.md#支援機型) 列出 Android 14 的測試版本。
 
-兩次讀取的五份 XML 一致。`policies.xml` 第 10 行啟用換卡刷新，未列出主腳本需要的 `pre.xml`，實機也查無該檔。EFS 的 `carrier_policy.xml` 與 ROW 韌體檔 `mcfg_sw.mbn` 內的政策逐位元組相同（3,032 位元組）。尚未確認當下實際載入的 MBN。
+| 測試日期 | Android / One UI | AP | CP（基頻） | 中華電信 SUCI 卡 | PS/WWAN 數據註冊 |
+|---|---|---|---|---|---|
+| 2026-12-20 | 14 / 6.1 | `A5260ZHSCGYC1` | `A5260ZHSCGYC1` | 已插卡 | 六次均為 `HOME / LTE` |
+| 2026-12-18 | 13 / 5.1 | `A5260ZHS4EWG1` | `A5260ZHU4EWE1` | 未使用測試卡 | 三次均為 `DENIED / LTE` |
 
-A52 5G 本次未進行指定門號的插卡測試。Android 回報 `gsm.sim.state=LOADED,ABSENT`，三次 PS/WWAN 取樣均為 `DENIED / LTE`。這些狀態無法確認實體插卡情況，也無法證明手機曾嘗試註冊 SA。
+**Android 14**　透過一般 ADB Shell 和 USB DIAG 複核，未使用 Root。無卡時兩次均查無 `carrier_policy.xml`。插入中華電信 SIM（`46692`）後，兩次都讀到相同的五份 XML，其中原先可讀的四份內容均未改變。22:40:19 至 22:40:35 的六次取樣只觀察到 LTE 主連線，未見 NR 副連線或 SA 註冊。
 
-**A42 5G**（`SM-A426B`，基頻 `A426BXXU3DVG3`）在 12 月 18 日無卡時，兩次都讀到四份 XML，均與 A52 的對應檔案相同。12 月 19 日插入中華電信 SIM（`46692`）後，以一般 ADB Shell 和 USB DIAG 做了兩次唯讀複核，未使用 Root。
+**Android 13**　兩次讀到的五份 XML 一致。EFS 的 `carrier_policy.xml` 與 ROW 韌體檔 `mcfg_sw.mbn` 內的政策逐位元組相同，尚未確認當下實際載入的 MBN。系統回報 `gsm.sim.state=LOADED,ABSENT`，實體插卡情況未確認。這支手機的 LTE 註冊遭拒無法證明曾嘗試註冊 SA。
+
+**台灣 SA 政策**　兩版 `carrier_policy.xml` 第 14 行都將 466 列入 `hktw_mccs`，但選擇頻段時只比對測試 MCC 和 460。所在地為台灣時，第 104 行選用 `rf_bands_no_SA_roam`，第 43–44 行清空 SA 頻段並保留 NSA。這份清單也涵蓋其他地區，不能直接套用 S23 Ultra 的台灣專用修改。
+
+兩版的 `policies.xml` 第 10 行均啟用換卡刷新，未列出主腳本需要的 `pre.xml`，實機也查無該檔。五份 XML 中，只有 `generic_band_restrictions.xml` 的內容不同。Android 14 新增的台灣規則停用 2G GSM，SA 和 NSA 頻段均沿用 `current`，因此沒有重新開放 SA。
+
+**A42 5G**（`SM-A426B`，基頻 `A426BXXU3DVG3`）在 12 月 18 日無卡時，兩次都讀到四份 XML，均與 A52 5G（Android 13）的對應檔案相同。12 月 19 日插入中華電信 SIM（`46692`）後，以一般 ADB Shell 和 USB DIAG 做了兩次唯讀複核，未使用 Root。
 
 | A42 5G 的 EFS 檔案 | 無卡時 | 插卡後 |
 |---|---|---|
