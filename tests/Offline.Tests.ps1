@@ -161,3 +161,28 @@ foreach ($fault in @('none','drift','second','dropped','call')) {
     Assert-True ($sim.Opened -eq $sim.Closed) "dispose on $fault"
 }
 Write-Host 'PASS 模擬連線、寫前漂移、第二項中斷、寫後比對及無重試'
+
+# S23+ 使用相同的六檔，但裝置、韌體與卡槽狀態獨立核對。
+$testState.Model = 'SM-S9160'
+$testState.AP = 'S9160ZHS6EZA1'
+$testState.CP = 'S9160ZCS6EZA1'
+$testState.SIM = 'LOADED,UNKNOWN'
+$testState | Add-Member -NotePropertyName DisabledSlotProof -NotePropertyValue ('B' * 64)
+$sim = @{ Files=$stock.Clone(); Opened=0; Closed=0; Calls=0; Fault='none'; Idle=$true }
+foreach ($step in 'Apply SA','Apply Refresh','Restore Refresh','Restore SA','Apply Both','Restore Both') {
+    $verb,$scope = $step.Split(' ')
+    $source = $sim.Files.Clone()
+    $plan = Get-TwPlan $source $verb $scope
+    $prior = $sim.Calls
+    $null = Invoke-TwChanges $stub $testState 'COM91' $source $plan $verb (New-TestFolder)
+    Assert-TwEqual $plan.After $sim.Files
+    Assert-True (($sim.Calls - $prior) -eq $plan.Changes.Count -and $sim.Opened -eq $sim.Closed) "S23+ $step"
+    if ($step -in 'Apply Refresh','Apply Both') { Assert-TwEqual $trial $sim.Files }
+    if ($step -in 'Restore SA','Restore Both') { Assert-TwEqual $stock $sim.Files }
+}
+$changedSlot = $testState.PSObject.Copy()
+$changedSlot.DisabledSlotProof = 'A' * 64
+$opens = $sim.Opened
+Assert-Fails { Invoke-TwChanges $stub $changedSlot 'COM91' $stock $full Apply (New-TestFolder) } ''
+Assert-True ($sim.Opened -eq $opens) 'changed S23+ SIM proof blocked before write'
+Write-Host 'PASS S23+ 模擬分項與雙項寫入、還原及卡槽證據變動'

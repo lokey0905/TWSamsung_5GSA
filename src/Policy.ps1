@@ -1,4 +1,4 @@
-# 精確對應 SM-S9180 BRI / S9180ZCS6EZA1。偏移量以檔案首位元組為 0。
+# 寫入只接受 S23 Ultra、S23+ 實測的相同六份政策。偏移量從第 0 位元組算起。
 $TwRules = [ordered]@{
     'carrier_policy.xml' = @{
         Scope = 'SA'
@@ -37,12 +37,18 @@ function Get-TwHash([byte[]]$Bytes) {
     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Bytes))
 }
 
-function Read-TwFolder([string]$Directory) {
-    $root = (Get-Item -LiteralPath $Directory -ErrorAction Stop).FullName
+function Read-TwFolder([string]$Directory, [switch]$AllowMissing) {
+    $item = Get-Item -LiteralPath $Directory -ErrorAction Stop
+    if (-not $item.PSIsContainer) { throw '輸入路徑必須是資料夾。' }
+    $root = $item.FullName
     $result = @{}
     foreach ($name in $TwFiles) {
-        $file = Get-Item -LiteralPath (Join-Path $root $name) -ErrorAction Stop
-        if ($file.Length -lt 1 -or $file.Length -gt 131072) { throw "檔案大小不符：$name" }
+        try { $file = Get-Item -LiteralPath (Join-Path $root $name) -Force -ErrorAction Stop }
+        catch [System.Management.Automation.ItemNotFoundException] {
+            if ($AllowMissing) { continue }
+            throw "缺少必要檔案：$name"
+        }
+        if ($file.PSIsContainer -or $file.Length -lt 1 -or $file.Length -gt 131072) { throw "檔案大小不符：$name" }
         $result[$name] = [IO.File]::ReadAllBytes($file.FullName)
     }
     return $result
@@ -50,6 +56,10 @@ function Read-TwFolder([string]$Directory) {
 
 function Get-TwStates([hashtable]$Files) {
     foreach ($name in $TwFiles) {
+        if (-not $Files.ContainsKey($name)) {
+            [pscustomobject]@{ File=$name; State='Missing'; Value='-'; Bytes=$null; SHA256='' }
+            continue
+        }
         $hash = Get-TwHash $Files[$name]
         $state = 'Unknown'
         $value = '-'
@@ -81,14 +91,42 @@ function Get-TwXml([byte[]]$Bytes) {
     }
 }
 
+. (Join-Path $PSScriptRoot 'PolicyRoutes.ps1')
+
+function Get-TwRefreshSummary([hashtable]$Files) {
+    if (-not $Files.ContainsKey('policies.xml')) { return '查無 policies.xml' }
+    try {
+        $doc = Get-TwXml $Files['policies.xml']
+        $rule = $TwRules['policies.xml']
+        $nodes = $doc.SelectNodes($rule.XPath)
+        if ($nodes.Count -eq 1) {
+            $value = $nodes[0].GetAttribute($rule.Attribute)
+            if ($value -cin 'true','false') { return $value }
+        }
+    } catch [System.Management.Automation.MethodInvocationException] {
+        # 解析失敗仍可備份原始位元組，不能將內容當成已驗證的設定。
+    }
+    return '無法確認'
+}
+
 function Get-TwPlan {
     param(
         [hashtable]$Files,
         [ValidateSet('Apply','Restore')][string]$Action,
         [ValidateSet('Both','SA','Refresh')][string]$Scope
     )
-    $unknown = @(Get-TwStates $Files | Where-Object State -eq 'Unknown')
-    if ($unknown.Count) { throw "有未驗證的檔案版本，停止修改：$($unknown.File -join ', ')" }
+    $unknown = @(Get-TwStates $Files | Where-Object State -notin 'Stock','Trial')
+    $route = Get-TwPolicyRoute $Files
+    if ($route.Kind -cne 'A' -or !$route.KnownSample -or $unknown.Count) {
+        $reason = switch ($route.Kind) {
+            'A' { 'A 類仍需六份檔案完整匹配。' }
+            'B' { 'B 類只提供離線模擬，不可修改跨區共用清單。' }
+            'C' { 'C 類已允許硬體 SA 頻段，無需修改。' }
+            default { '無法辨識台灣適用分支。' }
+        }
+        $names = if ($unknown.Count) { $unknown.File -join ', ' } else { 'carrier_policy.xml' }
+        throw "$reason 必要檔案缺失或未驗證，停止修改：$names"
+    }
 
     # 套用時先改 SA，還原時先恢復刷新設定。已在目標狀態的檔案會略過。
     $order = @($TwRules.Keys)
@@ -129,22 +167,29 @@ function Get-TwPlan {
     [pscustomobject]@{ Changes=@($changes); After=$after }
 }
 
-function Assert-TwEqual([hashtable]$Expected,[hashtable]$Actual) {
+function Assert-TwEqual([hashtable]$Expected,[hashtable]$Actual,[switch]$AllowMissing) {
     foreach ($name in $TwFiles) {
+        if ($AllowMissing -and -not $Expected.ContainsKey($name) -and -not $Actual.ContainsKey($name)) { continue }
+        if (-not $Expected.ContainsKey($name) -or -not $Actual.ContainsKey($name)) {
+            throw "完整檔案比對失敗：$name 缺檔"
+        }
         if (-not [Linq.Enumerable]::SequenceEqual[byte]($Expected[$name],$Actual[$name])) {
             throw "完整檔案比對失敗：$name"
         }
     }
 }
 
-function Save-TwFolder([string]$Path,[hashtable]$Files) {
+function Save-TwFolder([string]$Path,[hashtable]$Files,[switch]$AllowMissing) {
+    $present = @($TwFiles | Where-Object { $Files.ContainsKey($_) })
+    if (-not $present.Count) { throw '未讀到任何政策檔，無法建立備份。請確認插卡狀態及診斷介面。' }
+    if (-not $AllowMissing -and $present.Count -ne $TwFiles.Count) { throw '寫入及還原前必須備齊六份政策。' }
     $null = New-Item -ItemType Directory -Path $Path -ErrorAction Stop
-    foreach ($name in $TwFiles) {
+    foreach ($name in $present) {
         $file = Join-Path $Path $name
         $stream = [IO.File]::Open($file,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
         try { $stream.Write($Files[$name],0,$Files[$name].Length); $stream.Flush($true) }
         finally { $stream.Dispose() }
     }
-    Assert-TwEqual $Files (Read-TwFolder $Path)
+    Assert-TwEqual $Files (Read-TwFolder $Path -AllowMissing:$AllowMissing) -AllowMissing:$AllowMissing
     Get-TwStates $Files | Export-Csv -LiteralPath (Join-Path $Path 'SHA256.csv') -Encoding utf8BOM
 }

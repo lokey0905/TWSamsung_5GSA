@@ -7,7 +7,7 @@ using System.Text;
 
 namespace TwSa
 {
-    // This transport only handles the policy files captured in the S9180ZCS6EZA1 trial.
+    // Reads are limited to known policy paths. Writes also require exact digest pairs.
     public sealed class PolicyPort : IDisposable
     {
         private enum Op : byte
@@ -55,6 +55,13 @@ namespace TwSa
         {
             byte[] path = PolicyPath(leaf);
             lock (gate) return ReadFile(path);
+        }
+
+        public byte[] ReadOptional(string leaf)
+        {
+            Check(!enableWrites, "Optional reads require a read-only connection.");
+            byte[] path = PolicyPath(leaf);
+            lock (gate) return ReadFile(path, allowMissing: true);
         }
 
         public void Replace(string leaf, byte[] expected, byte[] desired)
@@ -155,12 +162,16 @@ namespace TwSa
                   "Insufficient or inconsistent EFS free space.");
         }
 
-        private int Size(byte[] path, bool editing)
+        private int Size(byte[] path, bool editing, bool allowMissing = false)
         {
             // Only STAT includes size and link count. LSTAT rejects symlink paths.
             byte[] link = Exchange(Op.Lstat, path);
-            Check(link.Length == 24 && I(link, 4) == 0 && (I(link, 8) & 0xf000) == 0x8000,
-                  "Cannot verify a regular policy file.");
+            Check(link.Length == 24, "Unexpected EFS LSTAT response length.");
+            int error = I(link, 4);
+            // Only an initial ENOENT is optional. A valid file always has positive size.
+            if (allowMissing && error == 2) return 0;
+            Check(error == 0, $"EFS LSTAT failed (errno={error}).");
+            Check((I(link, 8) & 0xf000) == 0x8000, "Cannot verify a regular policy file.");
             byte[] st = Exchange(Op.Stat, path);
             Check(st.Length == 32 && I(st, 4) == 0 && I(st, 8) == I(link, 8) &&
                   I(st, 16) == 1 && (!editing || I(st, 8) == 0x81ff), "Unexpected policy metadata.");
@@ -184,9 +195,10 @@ namespace TwSa
             Check(r.Length == 8 && I(r, 4) == 0, "EFS close unconfirmed.");
         }
 
-        private byte[] ReadFile(byte[] path)
+        private byte[] ReadFile(byte[] path, bool allowMissing = false)
         {
-            int size = Size(path, false);
+            int size = Size(path, false, allowMissing);
+            if (allowMissing && size == 0) return null;
             int fd = Open(path, false);
             try { return ReadHandle(fd, path, size, false); }
             finally { Close(fd); }

@@ -1,10 +1,10 @@
 #requires -Version 7.4
 <#
 .SYNOPSIS
-檢查、套用或還原台版 S23 Ultra 的台灣 SA 及換卡刷新設定。
+檢查與備份 Samsung 高通機型的 SA 政策，在指定的台版 S23 Ultra / S23+ 上套用或還原。
 .DESCRIPTION
-預設 Check 僅讀取。Backup 會把六份檔案存到電腦。Apply / Restore 預設處理兩項，實機操作請先用 -WhatIf。
-指定 -InputDirectory 後只處理本機六份 XML，不會存取 ADB 或 COM 埠。
+預設 Check 僅讀取。Backup 會把實際讀到的政策存到電腦。Apply / Restore 預設處理兩項，實機操作請先用 -WhatIf。
+指定 -InputDirectory 後只處理本機 XML，不會存取 ADB 或 COM 埠。SimulateB 只做離線情境模擬。
 .EXAMPLE
 .\TWSamsung_5GSA.ps1 -Action Apply -WhatIf
 .EXAMPLE
@@ -12,7 +12,7 @@
 #>
 [CmdletBinding(DefaultParameterSetName='Phone', SupportsShouldProcess, ConfirmImpact='High')]
 param(
-    [ValidateSet('Check','Backup','Apply','Restore')][string]$Action = 'Check',
+    [ValidateSet('Check','Backup','Apply','Restore','SimulateB')][string]$Action = 'Check',
     [ValidateSet('Both','SA','Refresh')][string]$Scope = 'Both',
     [Parameter(ParameterSetName='Phone')][ValidateNotNullOrEmpty()][string]$Adb = 'adb.exe',
     [Parameter(ParameterSetName='Phone')][ValidateNotNullOrEmpty()][string]$Serial,
@@ -25,43 +25,70 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'src/Policy.ps1')
 
+$readOnly = $Action -in 'Check','Backup','SimulateB'
 $localOnly = $PSCmdlet.ParameterSetName -eq 'Local'
+if ($Action -eq 'SimulateB' -and !$localOnly) { throw 'SimulateB 僅限離線，請指定 -InputDirectory。' }
 if ($localOnly) {
-    $files = Read-TwFolder $InputDirectory
+    $files = Read-TwFolder $InputDirectory -AllowMissing:$readOnly
     $target = '離線副本'
     Write-Host '離線模式，僅處理電腦上的副本。'
 } else {
     if (-not $IsWindows) { throw '手機連線模式需要 Windows。' }
     . (Join-Path $PSScriptRoot 'src/Device.ps1')
-    Initialize-TwPort
     $device = Resolve-TwAdb $Adb $Serial
-    $state = Get-TwDeviceState $device
-    $com = Resolve-TwPort $device.Serial $Port
-    $target = "$($state.Model) / $($state.CSC) / $($state.CP) / $com"
+    $state = Get-TwDeviceState $device -AllowNoDiag:($Action -eq 'Check') -ForApply:($Action -eq 'Apply')
+    $target = "$($state.Model) / $($state.CSC) / $($state.CP)"
     Write-Host "裝置 $target"
     Write-Host "AP $($state.AP)   Android $($state.Android)   One UI $($state.OneUI)"
     Write-Host "SIM $($state.SIM)   網路 $($state.Network)   Knox $($state.Knox)   Verified Boot $($state.Verified)"
-    $files = Get-TwSnapshot $com
+    if ($readOnly) {
+        . (Join-Path $PSScriptRoot 'src/Registration.ps1')
+        Write-Host (Get-TwRegistration $device)
+        if (($state.USB -split ',') -notcontains 'diag') {
+            Write-Warning '僅完成 ADB 狀態檢查，未讀取 EFS。讀取政策需啟用 DM + MODEM + ADB。'
+            return
+        }
+    } else {
+        # 在開啟診斷連線前先排除未支援的寫入目標。
+        Assert-TwWriteState $state $state $Action
+    }
+    $com = Resolve-TwPort $device.Serial $Port
+    $target += " / $com"
+    Write-Host "已配對診斷埠 $com"
+    Initialize-TwPort
+    $files = Get-TwSnapshot $com -AllowMissing:$readOnly
 }
 
 $states = @(Get-TwStates $files)
-$states | Format-Table File,State,Value,Bytes -AutoSize | Out-Host
-if ($Action -eq 'Check') {
-    if (@($states | Where-Object State -eq 'Unknown').Count) {
-        Write-Warning 'Unknown 表示檔案雜湊不在此版 S23 Ultra 實測清單中，無法據此判定 SA 是否可用。'
+$states | Format-Table File,State,Value,Bytes -AutoSize | Out-String | Write-Host
+if ($readOnly) {
+    Write-Host "台灣 SA（模擬 466-92 在 MCC 466，僅分析 carrier_policy.xml）：$(Get-TwCarrierSummary $files)"
+    Write-Host "換卡刷新：$(Get-TwRefreshSummary $files)"
+    if ($files.Count -ne $TwFiles.Count) {
+        Write-Warning "讀到 $($files.Count) / $($TwFiles.Count) 份政策。Missing 表示查無檔案，缺檔時不允許套用或還原。"
     }
-    Write-Host '唯讀檢查結束。Trial 表示檔案符合修改版，連線制式仍需另行驗證。'
-    return
+    if (@($states | Where-Object State -eq 'Unknown').Count) {
+        Write-Warning 'Unknown 表示雜湊不在 S23 Ultra / S23+ 寫入清單。不可套用或還原。'
+    }
+    Write-Host '政策檔的狀態無法單獨證明已註冊 5G SA。'
+    if ($Action -eq 'Check') { return }
+    if ($Action -eq 'SimulateB') {
+        $preview = Get-TwBPreview $files
+        Write-Host 'B 類離線模擬。僅假設台灣 SIM 在台灣時開放 SA，保留其他地區的結果。未產生修改檔。'
+        $preview | Format-Table SimPLMN,LocationMCC,CaseNumber,CurrentSA,SimulatedSA,Changed -AutoSize | Out-String | Write-Host
+        return
+    }
 }
 
 $root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BackupRoot)
 $run = Join-Path $root ("{0}-{1}-{2}" -f (Get-Date -Format 'yyyyMMdd-HHmmssfff'),$Action,([guid]::NewGuid().ToString('N').Substring(0,8)))
 if ($Action -eq 'Backup') {
     if (-not $PSBoundParameters.ContainsKey('Confirm')) { $ConfirmPreference = 'None' }
-    if ($PSCmdlet.ShouldProcess($run,'只將六份政策存至電腦')) {
+    if (-not $files.Count) { throw '未讀到任何政策檔，不建立空備份。' }
+    if ($PSCmdlet.ShouldProcess($run,"將讀到的 $($files.Count) 份政策存至電腦")) {
         $ConfirmPreference = 'None'
-        Save-TwFolder $run $files
-        Write-Host "已驗證備份 $run"
+        Save-TwFolder $run $files -AllowMissing
+        Write-Host "已核對 $($files.Count) / $($TwFiles.Count) 份政策備份 $run"
     }
     return
 }
@@ -71,9 +98,8 @@ if (-not $plan.Changes.Count) {
     Write-Host '指定項目已符合目標狀態，未寫入。'
     return
 }
-$plan.Changes | Format-Table File,Attribute,From,To,Offset,Width -AutoSize | Out-Host
+$plan.Changes | Format-Table File,Attribute,From,To,Offset,Width -AutoSize | Out-String | Write-Host
 if (-not $localOnly) {
-    Assert-TwWriteState $state $state $Action
     if (-not (Test-TwCallIdle $device)) { throw '無法確認通話閒置，停止操作。' }
     Write-Warning '將寫入基頻 EFS，可能中斷行動網路。請保持 USB 連線並避免換卡。'
     if ('policies.xml' -in $plan.Changes.File) {

@@ -76,12 +76,25 @@ namespace TwSaOffline
                     Put(r, 28, Fault == "space" ? 1 : 2100); Put(r, 32, 2100); break;
                 case 15: case 16: // STAT / LSTAT
                     r = new byte[b[2] == 15 ? 32 : 24];
+                    if (b[2] == 16 && Fault == "refused")
+                    {
+                        foreach (byte v in PolicyPort.Frame(new byte[]{0x47,0x4b,19,16,0})) stream.Enqueue(v);
+                        return;
+                    }
+                    if (Fault == "truncated") { r = new byte[8]; Put(r,4,2); break; }
+                    if (Fault == "denied") { Put(r,4,13); break; }
+                    if (!Files.ContainsKey(Name(b,4)) || (Fault == "missingStat" && b[2] == 15) ||
+                        (Fault == "missingAfterRead" && file != null))
+                    {
+                        Put(r,4,2); break;
+                    }
                     Put(r, 8, Fault == "symlink" ? 0xa1ff : 0x81ff);
                     if (b[2] == 15) { Put(r, 12, Fault == "large" ? 131073 : Files[Name(b,4)].Length); Put(r,16,1); }
                     break;
                 case 2: // OPEN
                     flags = Get(b, 4);
                     if (file != null || (flags != 0 && flags != 2) || Get(b,8) != 0) throw new Exception("Bad open");
+                    if (Fault == "missingOpen") { r = new byte[12]; Put(r,8,2); break; }
                     file = Name(b,12); Opens++; r = new byte[12]; Put(r,4,fd); break;
                 case 3: // CLOSE
                     if (file == null || Get(b,4) != fd) throw new Exception("Bad close");
@@ -91,6 +104,7 @@ namespace TwSaOffline
                     if (count < 1 || count > 1024 || Get(b,4) != fd) throw new Exception("Bad read");
                     r = new byte[20 + count]; Put(r,4,Fault == "descriptor" ? fd+1 : fd);
                     Put(r,8,offset); Put(r,12,count); Array.Copy(Files[file],offset,r,20,count);
+                    if (Fault == "shortRead") Array.Resize(ref r, r.Length - 1);
                     if (Fault == "changed" && flags == 2) r[20] ^= 1;
                     break;
                 case 5: // WRITE
@@ -134,16 +148,47 @@ $ro = [TwSaOffline.PolicyPort]::new('offline',$false)
 try {
     foreach ($name in $names) {
         if (![Linq.Enumerable]::SequenceEqual[byte]($files[$name],$ro.Read($name))) { throw "Read failed $name" }
+        if (![Linq.Enumerable]::SequenceEqual[byte]($files[$name],$ro.ReadOptional($name))) { throw "Optional read failed $name" }
     }
     Assert-TransportFailure { $ro.Replace('policies.xml',@(),@()) } 'read-only'
     Assert-TransportFailure { $ro.Read('../policies.xml') } 'Unknown policy'
+    Assert-TransportFailure { $ro.ReadOptional('../policies.xml') } 'Unknown policy'
+
+    # Missing policies are normal for some SIM/firmware combinations. Empty files are not.
+    $saved = $files['pre.xml']
+    $opens = [TwSaOffline.Fixture]::Opens
+    $null = $files.Remove('pre.xml')
+    try {
+        if ($null -ne $ro.ReadOptional('pre.xml')) { throw 'Expected a null response for ENOENT' }
+        Assert-TransportFailure { $ro.Read('pre.xml') } 'errno=2'
+        $files['pre.xml'] = [byte[]]@()
+        Assert-TransportFailure { $ro.ReadOptional('pre.xml') } 'policy size'
+        if ([TwSaOffline.Fixture]::Opens -ne $opens) { throw 'Missing/empty file was opened' }
+    } finally { $files['pre.xml'] = $saved }
+
+    # Once the first LSTAT succeeds, a later ENOENT must stop the backup.
+    $readFaults = @{
+        refused='Device rejected'; denied='errno=13'; truncated='LSTAT response length'
+        missingStat='policy metadata'; missingOpen='open failed'; missingAfterRead='errno=2'
+        shortRead='mismatched EFS read'; symlink='regular policy'; large='policy size'
+    }
+    foreach ($fault in $readFaults.Keys) {
+        [TwSaOffline.Fixture]::Fault = $fault
+        Assert-TransportFailure { $ro.ReadOptional('pre.xml') } $readFaults[$fault]
+    }
+    [TwSaOffline.Fixture]::Fault = ''
 } finally { $ro.Dispose() }
 
+if ([TwSaOffline.Fixture]::Writes -ne 0) { throw 'Read-only check issued a write' }
 foreach ($name in $names[0..1]) {
     $before = $files[$name].Clone()
     $after = [IO.File]::ReadAllBytes((Join-Path $trial $name))
     $port = [TwSaOffline.PolicyPort]::new('offline',$true)
     try {
+        Assert-TransportFailure { $port.ReadOptional($name) } 'read-only connection'
+        $null = $files.Remove($name)
+        try { Assert-TransportFailure { $port.Replace($name,$before,$after) } 'errno=2' }
+        finally { $files[$name] = $before.Clone() }
         $changed = $after.Clone()
         $changed[0] = $changed[0] -bxor 1
         Assert-TransportFailure { $port.Replace($name,$before,$changed) } 'digest pair'
@@ -172,4 +217,4 @@ foreach ($fault in $faults.Keys) {
 if ([TwSaOffline.Fixture]::Live -ne 0 -or [TwSaOffline.Fixture]::Opens -ne [TwSaOffline.Fixture]::Closes) {
     throw 'Mock connection or descriptor leaked'
 }
-'PASS offline transport: 6 reads, 2 apply/restore pairs, 12 rejection cases, no retries or leaked handles.'
+'PASS offline transport: strict and optional reads, ENOENT handling, 2 apply/restore pairs, no retries or leaked handles.'

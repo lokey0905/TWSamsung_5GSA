@@ -56,24 +56,51 @@ function Read-TwAdb($Device,[string[]]$Arguments) {
     $result
 }
 
-function Get-TwDeviceState($Device) {
+function Test-TwQualcommPhone($State) {
+    if ($State.Manufacturer -ne 'samsung' -or $State.Model -notmatch '^SM-[A-Z0-9]+$' -or
+        $State.KernelEmulator -in '1','true' -or $State.BootEmulator -in '1','true') { return $false }
+
+    # MI_02 也可能是聯發科介面。廠商與平台訊號衝突時不送診斷指令。
+    $platforms = @($State.Hardware,$State.BootHardware,$State.BoardPlatform,$State.SocModel)
+    if ($platforms -match 'mediatek|mtk|mt\d{4}|exynos|s5e\d+|unisoc|sprd|ums\d+|kirin|goldfish|ranchu') {
+        return $false
+    }
+    if ($State.SocManufacturer -notin '','unknown','n/a') {
+        return $State.SocManufacturer -match '^(?:qti|qcom|qualcomm(?: technologies(?:,? inc\.?)?)?)$'
+    }
+    # 舊版 Android 可能沒有 ro.soc.manufacturer。
+    return [bool]($platforms -match '^(?:qcom|qualcomm|(?:sm|msm|sdm|apq)\d{3,4}|lito|lahaina|taro|kalama|holi|shima)$')
+}
+
+function Get-TwDeviceState($Device,[switch]$AllowNoDiag,[switch]$ForApply) {
     $keys = [ordered]@{
         Model='ro.product.model'; CSC='ro.boot.sales_code'; AP='ro.build.PDA'; CP='gsm.version.baseband'
         Android='ro.build.version.release'; OneUI='ro.build.version.oneui'; Knox='ro.boot.warranty_bit'
         Locked='ro.boot.flash.locked'; Verified='ro.boot.verifiedbootstate'; USB='sys.usb.state'
         SIM='gsm.sim.state'; SimOperator='gsm.sim.operator.numeric'; Operator='gsm.operator.numeric'
-        Network='gsm.network.type'
+        Network='gsm.network.type'; Manufacturer='ro.product.manufacturer'; SocManufacturer='ro.soc.manufacturer'
+        Hardware='ro.hardware'; BootHardware='ro.boot.hardware'; BoardPlatform='ro.board.platform'
+        SocModel='ro.soc.model'; KernelEmulator='ro.kernel.qemu'; BootEmulator='ro.boot.qemu'
     }
     $state = [ordered]@{}
     foreach ($key in $keys.Keys) {
         $state[$key] = ((Read-TwAdb $Device @('getprop',$keys[$key])) -join '').Trim()
     }
-    $state.CP = ($state.CP -split ',')[0]
+    # 同一版基頻可能依卡槽回報兩次。若兩個版本不同，保留整串讓寫入配對失敗。
+    $cp = $state.CP.TrimEnd(',') -split ','
+    if (@($cp -cne $cp[0]).Count -eq 0) { $state.CP = $cp[0] }
     $state.UID = ((Read-TwAdb $Device @('id','-u')) -join '').Trim()
     $state.Boot = ((Read-TwAdb $Device @('cat','/proc/sys/kernel/random/boot_id')) -join '').Trim()
-    if ($state.Model -notin @('SM-S9180','SM-S9160','SM-G9980') -or
-        ($state.USB -split ',') -notcontains 'diag' -or $state.UID -ne '2000') {
-        throw '需要相符台版機型、一般 ADB shell 和已啟用的 DIAG 介面。'
+    if (-not (Test-TwQualcommPhone $state)) {
+        throw '無法確認 Samsung Qualcomm 實機，停止檢查。'
+    }
+    if ($state.UID -ne '2000') { throw '需要一般 ADB shell。' }
+    if (($ForApply -or -not $AllowNoDiag) -and ($state.USB -split ',') -notcontains 'diag') {
+        throw '需要已啟用的 DIAG 介面。'
+    }
+    $state.DisabledSlotProof = $null
+    if ($ForApply -and $state.Model -ceq 'SM-S9160' -and $state.SIM -ceq 'LOADED,UNKNOWN') {
+        $state.DisabledSlotProof = Get-TwDisabledSlotProof $Device $state.Boot
     }
     [pscustomobject]$state
 }
@@ -84,22 +111,84 @@ function Test-TwCallIdle($Device) {
     return ($calls.Count -gt 0 -and @($calls | Where-Object { $_ -notmatch '^\s*mCallState=0\s*$' }).Count -eq 0)
 }
 
-function Assert-TwWriteState($State,$Original,[string]$Action) {
-    if ($State.Model -cne 'SM-S9180' -or $State.CSC -cne 'BRI' -or
-        $State.AP -cne 'S9180ZHS6EZA1' -or $State.CP -cne 'S9180ZCS6EZA1' -or
+# S23+ 停用第二卡時，UNKNOWN 本身無法證明卡槽已關閉。每次寫入前都重新核對。
+function Get-TwDisabledSlotProof($Device,[string]$Boot) {
+    foreach ($key in 'phone1_on','phone2_on','airplane_mode_on') {
+        $expected = if ($key -eq 'phone1_on') { '1' } else { '0' }
+        if (((Read-TwAdb $Device @('settings','get','global',$key)) -join '').Trim() -cne $expected) { return }
+    }
+    $subs = @(Read-TwAdb $Device @('dumpsys','isub'))
+    $ids = @{}
+    foreach ($row in $subs -cmatch '\bsimSlotIndex=[01]\b') {
+        # 同一張卡的紀錄可能重複；不可混合不同訂閱的欄位。
+        foreach ($key in 'id','simSlotIndex','areUiccApplicationsEnabled') {
+            if ([regex]::Matches($row,"\b$key=").Count -ne 1) { return }
+        }
+        if ($row -cnotmatch '\bid=(\d+)\b') { return }
+        $id = $Matches[1]
+        if ($id -eq '2147483647' -or $row -cnotmatch '\bsimSlotIndex=([01])\b') { return }
+        $slot = [int]$Matches[1]
+        if ($ids.ContainsKey($slot) -and $ids[$slot] -cne $id) { return }
+        if ($slot -eq 0) {
+            if ($row -cnotmatch '\bareUiccApplicationsEnabled=1\b' -or
+                $row -cnotmatch '\bmcc=466\b' -or $row -cnotmatch '\bmnc=92\b' -or
+                [regex]::Matches($row,'\b(?:mcc|mnc)=').Count -ne 2) { return }
+        } elseif ($row -cnotmatch '\bareUiccApplicationsEnabled=0\b') { return }
+        $ids[$slot] = $id
+    }
+    if ($ids.Count -ne 2 -or $ids[0] -ceq $ids[1]) { return }
+    $dds = $ids[0]
+    $tel = @(Read-TwAdb $Device @('dumpsys','telephony.registry'))
+    $defaults = @($subs -match '^\s*m?defaultDataSubId\s*=')
+    $active = @($tel -cmatch '^\s*mActiveDataSubId\s*=')
+    $primary = @($tel -cmatch '^\s*mDefaultPhoneId\s*=')
+    if ($defaults.Count -ne 1 -or $defaults[0] -notmatch "^\s*m?defaultDataSubId\s*=\s*$dds\s*$" -or
+        $active.Count -ne 1 -or $active[0] -cnotmatch "^\s*mActiveDataSubId\s*=\s*$dds\s*$" -or
+        $primary.Count -ne 1 -or $primary[0] -cnotmatch '^\s*mDefaultPhoneId\s*=\s*0\s*$') { return }
+
+    # 僅採用第一槽 PS/WWAN 的本地註冊，排除 WLAN、語音與第二槽資訊。
+    $first = $false
+    $service = $null
+    foreach ($row in $tel) {
+        if ($row -cmatch '^\s*Phone Id=(\d+)\b') { $first = $Matches[1] -eq '0' }
+        if ($first -and $row -cmatch '^\s*mServiceState=') {
+            if ($null -ne $service) { return }
+            $service = $row
+        }
+    }
+    $ps = [regex]::Matches([string]$service, '\bdomain=PS\s+transportType=WWAN\b.*?(?=\bdomain=|}|$)')
+    if ($ps.Count -ne 1) { return }
+    $reg = $ps[0].Value
+    if ($reg -cnotmatch '\bregistrationState=HOME\b' -or
+        [regex]::Matches($reg,'\bregistrationState=').Count -ne 1 -or
+        $reg -cmatch '\bnetworkRegistrationState=(?!HOME\b)') { return }
+
+    # 只在執行期間比對同一組卡槽，原始 ID 和 dumpsys 不寫入輸出。
+    $bytes = [Text.Encoding]::UTF8.GetBytes("$Boot|$dds|$($ids[1])")
+    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+}
+
+function Assert-TwWriteState($State,$Original,[ValidateSet('Apply','Restore')][string]$Action) {
+    $ultra = $State.Model -ceq 'SM-S9180' -and $State.AP -ceq 'S9180ZHS6EZA1' -and $State.CP -ceq 'S9180ZCS6EZA1'
+    $plus  = $State.Model -ceq 'SM-S9160' -and $State.AP -ceq 'S9160ZHS6EZA1' -and $State.CP -ceq 'S9160ZCS6EZA1'
+    if (-not ($ultra -or $plus) -or $State.Model -cne $Original.Model -or $State.CSC -cne 'BRI' -or
         $State.Android -ne '16' -or $State.OneUI -ne '80000' -or
         $State.Knox -ne '0' -or $State.Locked -ne '1' -or $State.Verified -cne 'green' -or
         $State.UID -ne '2000' -or ($State.USB -split ',') -notcontains 'diag') {
-        throw '裝置、韌體或開機狀態未符合已驗證的 SM-S9180 BRI 寫入條件。'
+        throw '裝置、韌體或開機狀態未符合台版 SM-S9180 或 SM-S9160 寫入條件。'
     }
     if ($State.Boot -notmatch '^[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}$' -or
         $State.Boot -cne $Original.Boot -or $State.SIM -cne $Original.SIM -or
         $State.SimOperator -cne $Original.SimOperator) {
         throw '開機或 SIM 狀態已變動，請重新檢查。'
     }
-    if ($Action -eq 'Apply' -and ($State.SIM -cne 'LOADED,ABSENT' -or
-        $State.SimOperator.TrimEnd(',') -ne '46692' -or $State.Operator.TrimEnd(',') -ne '46692')) {
-        throw '套用僅針對已實測的中華電信 46692 單卡，需由 SIM 1 在本地網路註冊。'
+    if ($Action -eq 'Restore') { return }
+    $disabled = $plus -and $State.SIM -ceq 'LOADED,UNKNOWN' -and
+        $State.PSObject.Properties['DisabledSlotProof'] -and $Original.PSObject.Properties['DisabledSlotProof'] -and
+        $State.DisabledSlotProof -cmatch '^[0-9A-F]{64}$' -and $State.DisabledSlotProof -ceq $Original.DisabledSlotProof
+    if (($State.SIM -cne 'LOADED,ABSENT' -and -not $disabled) -or
+        $State.SimOperator -notmatch '^46692,?$' -or $State.Operator -notmatch '^46692,?$') {
+        throw '套用需中華電信 46692 單卡，SIM 1 本地註冊，SIM 2 無卡或 S23+ 已確認停用。'
     }
 }
 
@@ -107,15 +196,22 @@ function Open-TwPort([string]$Name,[bool]$Writable) {
     [TwSa.PolicyPort]::new($Name,$Writable)
 }
 
-function Read-TwSnapshot($Connection) {
+function Read-TwSnapshot($Connection,[switch]$AllowMissing) {
     $data = @{}
-    foreach ($name in $TwFiles) { $data[$name] = $Connection.Read($name) }
+    foreach ($name in $TwFiles) {
+        if ($AllowMissing) {
+            $bytes = $Connection.ReadOptional($name)
+            if ($null -eq $bytes) { continue }
+        } else { $bytes = $Connection.Read($name) }
+        if ($null -eq $bytes -or $bytes.Length -eq 0) { throw "未讀到有效內容：$name" }
+        $data[$name] = $bytes
+    }
     return $data
 }
 
-function Get-TwSnapshot([string]$Name) {
+function Get-TwSnapshot([string]$Name,[switch]$AllowMissing) {
     $connection = Open-TwPort $Name $false
-    try { Read-TwSnapshot $connection }
+    try { Read-TwSnapshot $connection -AllowMissing:$AllowMissing }
     finally { $connection.Dispose() }
 }
 
@@ -124,7 +220,7 @@ function Invoke-TwChanges($Device,$State,[string]$Name,[hashtable]$Before,$Plan,
     $expected = $Before.Clone()
     $journal = Join-Path $Run 'events.log'
     foreach ($item in $Plan.Changes) {
-        $newState = Get-TwDeviceState $Device
+        $newState = Get-TwDeviceState $Device -ForApply:($Action -eq 'Apply')
         Assert-TwWriteState $newState $State $Action
         if ((Resolve-TwPort $Device.Serial $Name) -ne $Name -or -not (Test-TwCallIdle $Device)) {
             throw '無法確認原本的診斷埠或通話閒置狀態。'
@@ -140,7 +236,7 @@ function Invoke-TwChanges($Device,$State,[string]$Name,[hashtable]$Before,$Plan,
             Add-Content -LiteralPath $journal -Value "$(Get-Date -Format o) VERIFIED $file"
         } finally { $conn.Dispose() }
     }
-    $final = Get-TwDeviceState $Device
+    $final = Get-TwDeviceState $Device -ForApply:($Action -eq 'Apply')
     Assert-TwWriteState $final $State $Action
     if ((Resolve-TwPort $Device.Serial $Name) -ne $Name) { throw '診斷埠已變動。' }
     $readback = Get-TwSnapshot $Name
