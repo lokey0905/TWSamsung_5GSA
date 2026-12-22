@@ -60,8 +60,8 @@ Assert-TwWriteState $plus $plus Restore
 foreach ($model in 'SM-S7110','SM-F7110','SM-A5260','SM-G9910','SM-A426B','SM-S9990') {
     $props['ro.product.model'] = $model
     $other = Get-TwDeviceState $device
-    Assert-Rejected { Assert-TwWriteState $other $other Apply } '寫入條件'
-    Assert-Rejected { Assert-TwWriteState $other $other Restore } '寫入條件'
+    Assert-Rejected { Assert-TwWriteState $other $plus Apply } '寫入條件'
+    Assert-Rejected { Assert-TwWriteState $other $plus Restore } '寫入條件'
 }
 $props = $plusProps.Clone()
 $props['ro.soc.manufacturer'] = ''
@@ -87,11 +87,71 @@ Assert-Rejected { Assert-TwWriteState $adbOnly $adbOnly Apply } '寫入條件'
 $responses['id -u'] = '0'
 Assert-Rejected { Get-TwDeviceState $device -AllowNoDiag } 'shell'
 $responses = $sample.Clone()
-Write-Host 'PASS Samsung Qualcomm detection, conflicts, generic read-only model and ADB-only status'
+Write-Host 'PASS Samsung Qualcomm detection, conflicts, device drift and ADB-only status'
+
+# 兩版 A52 與一組虛構機型／韌體應通過相同狀態檢查。能否修改由目標 XML 決定。
+$bPhones = @(
+    @('SM-S7110','16','80500','S7110ZHS8GZG1','S7110ZCS8GZG1','LOADED,ABSENT'),
+    @('SM-G9900','12','40100','G9900ZHS3CVJ1','G9900ZHS3CVJ1','LOADED,ABSENT'),
+    @('SM-F7110','13','50101','F7110ZSS5FWK2','F7110ZCS5FWK2','LOADED'),
+    @('SM-A5260','14','60100','A5260ZHSCGYC1','A5260ZHSCGYC1','LOADED,ABSENT'),
+    @('SM-A5260','13','50100','A5260ZHS4EWG1','A5260ZHU4EWE1','LOADED,ABSENT'),
+    @('SM-S9990','17','90000','S9990ZHS1TEST','S9990ZCS1TEST','LOADED,ABSENT')
+)
+foreach ($data in $bPhones) {
+    $model,$android,$oneUI,$ap,$cp,$sim = $data
+    $props = $plusProps.Clone()
+    $props['ro.product.model'] = $model
+    $props['ro.build.version.release'] = $android
+    $props['ro.build.version.oneui'] = $oneUI
+    $props['ro.build.PDA'] = $ap
+    $props['gsm.version.baseband'] = if ($model -eq 'SM-A5260') { "$cp,$cp" } else { $cp }
+    $props['gsm.sim.state'] = $sim
+    $props['gsm.sim.operator.numeric'] = '46692'
+    $props['gsm.operator.numeric'] = if ($sim -eq 'LOADED') { '46692' } else { '46692,' }
+    $phone = Get-TwDeviceState $device -ForApply
+    Assert-True ($phone.CP -ceq $cp) "$model CP normalization"
+    Assert-TwWriteState $phone $phone Apply
+    Assert-TwWriteState $phone $phone Restore
+    foreach ($badField in @{
+        Model=$plus.Model; AP=$plus.AP; CP=$plus.CP; Android='15'; OneUI='70000'
+    }.GetEnumerator()) {
+        $bad = $phone.PSObject.Copy()
+        $bad.($badField.Key) = $badField.Value
+        Assert-Rejected { Assert-TwWriteState $bad $phone Apply } '寫入條件'
+        Assert-Rejected { Assert-TwWriteState $bad $phone Restore } '寫入條件'
+    }
+    foreach ($badField in @{
+        CSC='TGY'; Knox='1'; Locked='0'; Verified='orange'
+    }.GetEnumerator()) {
+        $bad = $phone.PSObject.Copy()
+        $bad.($badField.Key) = $badField.Value
+        Assert-Rejected { Assert-TwWriteState $bad $bad Apply } '寫入條件'
+        Assert-Rejected { Assert-TwWriteState $bad $bad Restore } '寫入條件'
+    }
+    $bad = $phone.PSObject.Copy()
+    $bad.Boot = [guid]::NewGuid().ToString()
+    Assert-Rejected { Assert-TwWriteState $bad $phone Apply } '開機'
+    Assert-Rejected { Assert-TwWriteState $bad $phone Restore } '開機'
+
+    foreach ($invalidSim in 'ABSENT','ABSENT,ABSENT','ABSENT,LOADED','LOADED,LOADED','LOADED,UNKNOWN','LOADED') {
+        if ($invalidSim -ceq $sim) { continue }
+        $bad = $phone.PSObject.Copy()
+        $bad.SIM = $invalidSim
+        Assert-Rejected { Assert-TwWriteState $bad $bad Apply } '單卡'
+    }
+    foreach ($field in 'SimOperator','Operator') {
+        $bad = $phone.PSObject.Copy()
+        $bad.$field = '46601'
+        Assert-Rejected { Assert-TwWriteState $bad $bad Apply } '單卡'
+    }
+}
+Write-Host 'PASS both A52 builds, new firmware, session stability, boot integrity, CHT and single-SIM checks'
 
 foreach ($case in @(
-    @('ro.product.model','SM-S9180'), @('ro.build.PDA','S9180ZHS6EZA1'),
-    @('gsm.version.baseband','S9180ZCS6EZA1'), @('gsm.version.baseband','S9160ZCS6EZA1,other'),
+    @('ro.build.PDA',''), @('ro.build.PDA','unknown'), @('gsm.version.baseband',''),
+    @('gsm.version.baseband','unknown'), @('gsm.version.baseband','S9160ZCS6EZA1,S9160ZCS7EZA1'),
+    @('ro.build.version.release',''), @('ro.build.version.oneui',''),
     @('ro.boot.sales_code','TGY'), @('ro.boot.warranty_bit','1')
 )) {
     $props = $plusProps.Clone()
@@ -141,9 +201,9 @@ foreach ($key in 'dumpsys isub','dumpsys telephony.registry') {
 $changed = Get-TwDeviceState $device -ForApply
 Assert-TwWriteState $changed $changed Apply
 Assert-Rejected { Assert-TwWriteState $changed $verified Apply } '單卡'
-Write-Host 'PASS S23+ model/firmware pairing, disabled slot evidence and subscription drift'
+Write-Host 'PASS S23+ disabled slot evidence and subscription drift'
 
-$mock = [pscustomobject]@{ Missing='pre.xml'; Closed=0; Error=$false }
+$mock = [pscustomobject]@{ Missing='pre.xml'; Closed=0; Error=$false; Reads=@() }
 function Open-TwPort([string]$Name,[bool]$Writable) {
     if ($Writable) { throw 'Unexpected write' }
     $mock
@@ -151,6 +211,7 @@ function Open-TwPort([string]$Name,[bool]$Writable) {
 $mock | Add-Member ScriptMethod Dispose { $this.Closed++ }
 $mock | Add-Member ScriptMethod Read {
     param($Name)
+    $this.Reads += $Name
     if ($Name -eq $this.Missing) { throw 'required file missing' }
     return ,([byte[]]@(65,66))
 }
@@ -166,4 +227,14 @@ Assert-Rejected { Get-TwSnapshot 'mock' } 'required file missing'
 $mock.Error=$true
 Assert-Rejected { Get-TwSnapshot 'mock' -AllowMissing } 'device error'
 Assert-True ($mock.Closed -eq 3) 'connections disposed'
-Write-Host 'PASS optional vs strict snapshots and error propagation'
+
+# 寫入前只嚴格讀兩份目標檔。可選讀取仍設為失敗，避免誤用。
+$mock.Reads = @()
+$pair = Get-TwSnapshot 'mock' -PairOnly
+Assert-True ($pair.Count -eq 2 -and ($mock.Reads -join ',') -ceq 'carrier_policy.xml,policies.xml') 'pair-only reads'
+foreach ($name in 'carrier_policy.xml','policies.xml') {
+    $mock.Missing = $name
+    Assert-Rejected { Get-TwSnapshot 'mock' -PairOnly } 'required file missing'
+}
+Assert-True ($mock.Closed -eq 6) 'pair snapshot connections disposed'
+Write-Host 'PASS optional, strict and target-only snapshots with error propagation'

@@ -3,12 +3,12 @@
 $TwCarrierSamples = @{
     '4887705ACC0F9527723F686C0250742BEEC8176A6EA11113CCA1DDC8901438AF' = 'C'
     '8C3253CE8242D207F2DB2A94A167B8253E30D400B9D90D8649CEA4E7A23B9524' = 'C'
-    'B43D29B2C3F55C5BF6D1F220ADE1996AE851F3D1CDE1D93F26D50C9773CF34FE' = 'B'
-    'F035AF01B7CC67E62D3A6E86C765B14AD3AA8F7C31E5F2A90B40D4CF74753578' = 'B'
-    '9E58E70F54D1C85FE68093FA617F90934A5A2535EB318F54A5DB4D83101828DA' = 'B'
 }
-$TwCarrierSamples[$TwRules['carrier_policy.xml'].StockHash] = 'A'
-$TwCarrierSamples[$TwRules['carrier_policy.xml'].TrialHash] = 'A'
+foreach ($rule in $TwCarrierRules.Values) {
+    $TwCarrierSamples[$rule.StockHash] = $rule.Kind
+    $TwCarrierSamples[$rule.TrialHash] = $rule.Kind
+}
+$TwCarrierSamples[$TwLegacy.TrialHash] = 'A'
 
 function Stop-TwRoute([string]$Reason) {
     throw [IO.InvalidDataException]::new($Reason)
@@ -161,10 +161,10 @@ function Get-TwPolicyRoute([hashtable]$Files) {
             $base -cin 'none','hardware') {
             $result.Kind = 'A'
             $result.Summary = "台灣專用規則 rf_bands_tw_no_SA，SA base=$base。"
-        } elseif ($selection.BandList -ceq 'rf_bands_no_SA_roam' -and $base -ceq 'none' -and
+        } elseif ($selection.BandList -ceq 'rf_bands_no_SA_roam' -and $base -cin 'none','hardware' -and
                   $condition -and $condition.LocalName -ceq 'true') {
             $result.Kind = 'B'
-            $result.Summary = '跨區共用規則 rf_bands_no_SA_roam，SA 頻段為空。'
+            $result.Summary = "跨區共用規則 rf_bands_no_SA_roam，SA base=$base。"
         } elseif (!$selection.BandList -and $base -ceq 'hardware') {
             $result.Kind = 'C'
             $result.Summary = if ($number) { '此台灣 SIM 情境允許硬體 SA 頻段。' }
@@ -173,12 +173,12 @@ function Get-TwPolicyRoute([hashtable]$Files) {
         $result.CaseNumber = $number
         $result.SaBase = $base
         $result.KnownSample = $TwCarrierSamples[(Get-TwHash $bytes)] -ceq $result.Kind
-        if (!$result.KnownSample) { $result.Summary += ' 未驗證的樣本，僅為結構推測，限唯讀檢查與備份。' }
-        elseif ($result.Kind -ceq 'B') { $result.Summary += ' 可離線模擬。' }
+        if (!$result.KnownSample) { $result.Summary += ' 新樣本，分支依 XML 結構推算。' }
+        elseif ($result.Kind -ceq 'B') { $result.Summary += ' 同一清單也用於其他地區，可能影響漫遊。' }
         elseif ($result.Kind -ceq 'C') { $result.Summary += ' 無需修改這項政策。' }
     } catch [IO.InvalidDataException] {
         $result.Summary = '待確認。' + $_.Exception.Message
-        $nodes = $doc.SelectNodes($TwRules['carrier_policy.xml'].XPath)
+        $nodes = $doc.SelectNodes($TwCarrierRules.S23.XPath)
         if ($nodes.Count -eq 1 -and $nodes[0].GetAttribute('base') -cin 'none','hardware','current') {
             $result.Summary += " 僅觀察到 rf_bands_tw_no_SA 的 base=$($nodes[0].GetAttribute('base'))。"
         }
@@ -195,23 +195,23 @@ function Get-TwCarrierSummary([hashtable]$Files) {
     return "[$($route.Kind) / $where] $($route.Summary)"
 }
 
-# B 類僅計算情境結果，原始 XML 不變，不產生可寫入的位元組或實機操作計畫。
+# 既有樣本可單檔模擬，新組合先驗證兩份 XML。
 function Get-TwBPreview([hashtable]$Files) {
     $route = Get-TwPolicyRoute $Files
-    if ($route.Kind -cne 'B' -or !$route.KnownSample) {
-        throw '僅可模擬已核對的 B 類 carrier_policy.xml。'
-    }
-    $context = Get-TwRouteContext (Get-TwXml $Files['carrier_policy.xml'])
+    if ($route.Kind -cne 'B') { throw '僅可模擬已核對的 B 類 carrier_policy.xml。' }
+    if (!$route.KnownSample) { $null = Get-TwPlan $Files Apply SA }
+    $doc = Get-TwXml $Files['carrier_policy.xml']
+    $context = Get-TwRouteContext $doc
+    $preview = $doc.CloneNode($true)
+    $preview.SelectSingleNode('/policy/initial/rf_band_list[@name="rf_bands_no_SA_roam"]/nr5g_sa_bands').SetAttribute('base','hardware')
+    $next = Get-TwRouteContext $preview
     foreach ($pair in '466-92/466','466-01/466','454-01/466','466-92/454','454-01/454','455-01/455','460-00/460','001-01/001','466-92/310') {
         $sim,$location = $pair.Split('/')
         $current = Resolve-TwSelection $context $sim $location
-        $local = $sim.StartsWith('466-') -and $location -ceq '466'
-        $exception = $local -and $current.CaseNumber -eq $route.CaseNumber -and
-            $current.BandList -ceq 'rf_bands_no_SA_roam' -and $current.SaBase -ceq 'none'
-        $simulated = if ($exception) { 'hardware' } else { $current.SaBase }
+        $simulated = Resolve-TwSelection $next $sim $location
         [pscustomobject]@{
             SimPLMN=$sim; LocationMCC=$location; CaseNumber=$current.CaseNumber
-            CurrentSA=$current.SaBase; SimulatedSA=$simulated; Changed=$exception
+            CurrentSA=$current.SaBase; SimulatedSA=$simulated.SaBase; Changed=($current.SaBase -cne $simulated.SaBase)
         }
     }
 }

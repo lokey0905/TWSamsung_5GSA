@@ -1,9 +1,18 @@
 #requires -Version 7.4
-# 預設只使用合成政策。可選擇提供已知 B 類資料夾，測試情境模擬及檔案不變。
+# 預設只使用合成政策。提供已知 B 類原廠備份可測試預設雙項、單項與還原，來源檔保持不變。
 param([string]$BDirectory)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path (Split-Path $PSScriptRoot -Parent) 'src/Policy.ps1')
+
+# 沒有手機備份時，也檢查所有已支援的 A、B 類政策均能配對換卡刷新規則。
+foreach ($key in $TwProfiles.Keys) {
+    $rule = $TwRefreshRules[$key]
+    if (!$rule -or $rule.StockHash -cne $TwProfiles[$key]['policies.xml'] -or
+        $rule.TrialHash -ceq $rule.StockHash -or $rule.TrialHash -cnotmatch '^[0-9A-F]{64}$') {
+        throw "Missing or inconsistent refresh rule for $key"
+    }
+}
 
 function Assert-SampleRoute([string]$Label, [string]$Xml, [string]$Kind, [string]$SaBase='unknown', [int]$Case=-1) {
     $files = @{}
@@ -41,6 +50,7 @@ $homeList = '<mcc_list name="home_mccs">460</mcc_list>'
 $other = $allow.Replace('tw_mccs','home_mccs')
 $b = "<policy><initial>$tw$homeList$shared</initial><select>$other$fallback</select></policy>"
 Assert-SampleRoute 'TW reaches shared fallback' $b B none 2
+Assert-SampleRoute 'shared fallback already allowed' ($b.Replace($sa, '<nr5g_sa_bands base="hardware" />')) B hardware 2
 Assert-SampleRoute 'unsupported earlier condition' ($b.Replace($other, $other.Replace('all_of','unknown_gate'))) Unknown
 Assert-SampleRoute 'MCC list includes another location' ($a.Replace(' 466 ', ' 454 466 ')) Unknown
 Assert-SampleRoute 'none with included bands' ($a.Replace($sa, '<nr5g_sa_bands base="none"><include>77</include></nr5g_sa_bands>')) Unknown
@@ -52,7 +62,7 @@ Assert-SampleRoute 'no 5G in RAT' ($b.Replace('G W L 5G', 'G W L')) Unknown
 Assert-SampleRoute 'unexpected guard' ($b.Replace('<select>','<if><true/><then><stop/></then></if><select>')) Unknown
 Assert-SampleRoute 'missing carrier file' '' Unknown
 
-# 補齊所有檔名，確認結構判讀成功仍不會授權未知雜湊寫入。
+# 補齊所有檔名，分支可辨識但載入條件不完整時仍須停止。
 $fixture = @{}
 foreach ($name in $TwFiles) { $fixture[$name] = [Text.Encoding]::UTF8.GetBytes('<policy/>') }
 foreach ($sample in @($a, $trial, $b, $c, $row)) {
@@ -60,7 +70,7 @@ foreach ($sample in @($a, $trial, $b, $c, $row)) {
     foreach ($verb in 'Apply','Restore') {
         try { $null = Get-TwPlan -Files $fixture -Action $verb -Scope SA }
         catch {
-            if ($_.Exception.Message -notmatch '未驗證') { throw }
+            if ($_.Exception.Message -notmatch '未驗證|新組合還原需要') { throw }
             continue
         }
         throw "Unexpected $verb for an unverified sample"
@@ -77,25 +87,182 @@ try {
 $fixture['carrier_policy.xml'] = [Text.Encoding]::UTF8.GetBytes($b)
 try {
     $null = Get-TwBPreview $fixture
-    throw 'SimulateB accepted an unverified carrier file'
-} catch { if ($_.Exception.Message -notmatch '已核對的 B 類') { throw } }
+    throw 'SimulateB accepted a malformed loader'
+} catch { if ($_.Exception.Message -notmatch '未驗證') { throw } }
 
 if ($BDirectory) {
     $original = Read-TwFolder $BDirectory -AllowMissing
     $report = @(Get-TwBPreview $original)
-    if ($report.Count -ne 9 -or @($report | Where-Object Changed).Count -ne 2) { throw 'Invalid scenario count' }
+    if ($report.Count -ne 9) { throw 'Invalid scenario count' }
+    $carrier = 'carrier_policy.xml'
+    $before = $original[$carrier]
+    $cases = switch ($before.Length) {
+        3032 { 3 }
+        3727 { 4 }
+        3766 { 4 }
+        default { throw 'Expected a stock B fixture' }
+    }
     foreach ($sample in $report) {
-        $local = $sample.SimPLMN -in '466-92','466-01' -and $sample.LocationMCC -eq '466'
-        if ($local -ne $sample.Changed) { throw 'Unexpected scope for Taiwan exception' }
-        if ($local -and ($sample.CurrentSA -ne 'none' -or $sample.SimulatedSA -ne 'hardware')) { throw 'Invalid local result' }
-        if (!$local -and $sample.CurrentSA -ne $sample.SimulatedSA) { throw 'Other regions must be unchanged' }
+        $expect = $sample.LocationMCC -in '466','310' -or
+            ($sample.LocationMCC -in '454','455' -and ($cases -eq 3 -or $sample.SimPLMN -eq '466-92'))
+        if ($expect -ne $sample.Changed) { throw 'Unexpected roaming scope' }
+        if ($expect -and ($sample.CurrentSA -cne 'none' -or $sample.SimulatedSA -cne 'hardware' -or
+            $sample.CaseNumber -ne $cases)) { throw 'Invalid B result' }
+        if (!$expect -and $sample.CurrentSA -cne $sample.SimulatedSA) { throw 'Unexpected branch change' }
     }
     $result = (& $entry -Action SimulateB -InputDirectory $BDirectory *>&1 | Out-String)
     if ($result -notmatch 'B 類離線模擬' -or $result -notmatch '466-92\s+466\s+\d+\s+none\s+hardware') { throw 'Preview CLI failed' }
-    Assert-TwEqual $original (Read-TwFolder $BDirectory -AllowMissing) -AllowMissing
-    foreach ($verb in 'Apply','Restore') {
-        try { $null = Get-TwPlan $original $verb Both; throw "B allowed $verb" }
-        catch { if ($_.Exception.Message -notmatch 'B 類只提供離線模擬') { throw } }
+
+    function Assert-BBlocked([hashtable]$Files) {
+        foreach ($verb in 'Apply','Restore') {
+            foreach ($scope in 'SA','Refresh','Both') {
+                try { $null = Get-TwPlan $Files $verb $scope }
+                catch { if ($_.Exception.Message -notmatch '未驗證|新組合還原需要') { throw }; continue }
+                throw "Unexpected B $verb $scope"
+            }
+        }
     }
-    'PASS B preview, 9 scenarios, original bytes preserved and writes blocked.'
+    $profile = Get-TwProfileName $original
+    Assert-BBlocked @{$carrier=$before}
+    if (!$profile) {
+        Assert-BBlocked $original
+        'PASS B preview only, incomplete or unverified file set rejected.'
+        return
+    }
+
+    $plan = Get-TwPlan $original Apply SA
+    $after = $plan.After[$carrier]
+    $diff = @(for ($i=0; $i -lt $before.Length; $i++) { if ($before[$i] -ne $after[$i]) { $i } })
+    if ($after.Length -ne $before.Length -or $diff.Count -ne 12 -or $plan.Changes.Count -ne 1 -or
+        $plan.Changes[0].File -cne $carrier -or $plan.Changes[0].List -cne 'rf_bands_no_SA_roam' -or
+        $plan.Changes[0].Width -ne 13 -or $plan.Changes[0].Offset -ne $diff[0]) { throw 'B patch size or target' }
+    $doc = Get-TwXml $before
+    $doc.SelectSingleNode('/policy/initial/rf_band_list[@name="rf_bands_no_SA_roam"]/nr5g_sa_bands').SetAttribute('base','hardware')
+    if ($doc.OuterXml -cne (Get-TwXml $after).OuterXml) { throw 'Changed unrelated XML' }
+    $check = $plan.After.Clone()
+    $check[$carrier] = $before
+    Assert-TwEqual $original $check -AllowMissing
+    $updated = Get-TwPolicyRoute $plan.After
+    if ($updated.Kind -cne 'B' -or !$updated.KnownSample -or $updated.SaBase -cne 'hardware' -or
+        (Get-TwPlan $plan.After Apply SA).Changes.Count -or (Get-TwPlan $original Restore SA).Changes.Count -or
+        @(Get-TwBPreview $plan.After | Where-Object Changed).Count) { throw 'B idempotence or preview' }
+    Assert-TwEqual $original (Get-TwPlan $plan.After Restore SA).After -AllowMissing
+
+    # 不從主程式取預期位置或雜湊。即使共用 SA 檔案，載入檔仍須依各韌體獨立核對。
+    $offset,$stockHash,$trialHash = switch -CaseSensitive ($profile) {
+        'S21FE' { 782,'BE7B72AF733F9CA6227C3A1A60E9BF4CF7BD8703F7C2E99CC546C5F7F207E959','CFF91C72823F6857F95089856811D2F34B06D71A4B46635B4ACAC9C452F00282' }
+        'S23FE' { 767,'86E6813F5DA52D13E854F3128676D65DBC3263D671E68C504DD70A7E6ED1E981','D21FB1A271F04663E7B6B6F324AB4910B2A5FFF70056C3C0998BDF9C30C57CF3' }
+        'Flip3' { 784,'3CEE5EC640B6BC82DC75BCCE2A7F9DD30457866097ED331C62FA1AE1205A460D','EE3FEA631BAD09E142C045495D98B122AD586DE834E2503A731D7381901F101A' }
+        'A52' { 442,'3D37572A86083AA2D4835B465048BAEDACFE4967463061D79058D0C905A2CD21','E84BB49717E41931BF9541A482A867B5E9DF21EE47C7C16BC9FB672F1A94535F' }
+        default { throw "Unknown B fixture $profile" }
+    }
+    $loader = 'policies.xml'
+    $stockLoader = $original[$loader]
+    if ((Get-TwHash $stockLoader) -cne $stockHash -or
+        [Text.Encoding]::ASCII.GetString($stockLoader,$offset,8) -cne 'true" />' -or
+        (Get-TwRefreshSummary $original) -cne 'true') { throw "$profile stock loader" }
+    $patchedLoader = $stockLoader.Clone()
+    [Text.Encoding]::ASCII.GetBytes('false"/>').CopyTo($patchedLoader,$offset)
+    if ((Get-TwHash $patchedLoader) -cne $trialHash) { throw "$profile expected loader hash" }
+    $refreshOnly = $original.Clone()
+    $refreshOnly[$loader] = $patchedLoader
+    $both = $plan.After.Clone()
+    $both[$loader] = $patchedLoader
+    $state = @(Get-TwStates $both | Where-Object File -ceq $loader)
+    if ($state.Count -ne 1 -or $state[0].State -cne 'Trial' -or $state[0].Value -cne 'false' -or
+        (Get-TwRefreshSummary $both) -cne 'false') { throw "$profile loader not recognized" }
+
+    # 四種起始狀態各自測試三種範圍的套用、還原及重複執行，含只完成一項時的恢復。
+    foreach ($source in @($original,$plan.After,$refreshOnly,$both)) {
+        if ((Get-TwProfileName $source) -cne $profile) { throw "$profile profile lost" }
+        foreach ($verb in 'Apply','Restore') {
+            $goal = if ($verb -eq 'Apply') { $both } else { $original }
+            foreach ($scope in 'SA','Refresh','Both') {
+                $expected = $source.Clone()
+                if ($scope -ne 'Refresh') { $expected[$carrier] = $goal[$carrier] }
+                if ($scope -ne 'SA') { $expected[$loader] = $goal[$loader] }
+                $order = @($carrier,$loader)
+                if ($verb -eq 'Restore') { [array]::Reverse($order) }
+                $changed = @($order | Where-Object { (Get-TwHash $source[$_]) -cne (Get-TwHash $expected[$_]) })
+                $step = Get-TwPlan $source $verb $scope
+                Assert-TwEqual $expected $step.After -AllowMissing
+                if ($scope -eq 'Both') {
+                    Assert-TwEqual $expected (Get-TwPlan $source $verb).After -AllowMissing
+                }
+                $actual = @($step.Changes | ForEach-Object { $_.File })
+                if (($actual -join ',') -cne ($changed -join ',') -or
+                    (Get-TwPlan $step.After $verb $scope).Changes.Count) {
+                    throw "$profile $verb $scope order or idempotence"
+                }
+                foreach ($change in $step.Changes) {
+                    if ($change.File -ceq $loader -and ($change.Offset -ne $offset -or $change.Width -ne 8 -or
+                        $change.Attribute -cne 'refresh_on_sim_change')) { throw "$profile refresh range" }
+                }
+            }
+        }
+    }
+
+    foreach ($name in $TwTargets) {
+        $bad = $original.Clone()
+        if ($bad.ContainsKey($name)) {
+            $bad.Remove($name)
+            Assert-BBlocked $bad
+            $bad[$name] = $original[$name].Clone()
+            $bad[$name][0] = 0
+        } else { $bad[$name] = [Text.Encoding]::UTF8.GetBytes('<policy/>') }
+        Assert-BBlocked $bad
+    }
+    $pair = Read-TwFolder $BDirectory -PairOnly
+    if ($pair.Count -ne 2 -or (Get-TwProfileName $pair) -cne $profile) { throw 'Target pair not recognized' }
+    foreach ($leaf in $TwFiles) {
+        if ($leaf -cin $TwTargets) { continue }
+        $custom = $pair.Clone()
+        $custom[$leaf] = [Text.Encoding]::UTF8.GetBytes('<additional/>')
+        $result = (Get-TwPlan $custom Apply).After
+        if ((Get-TwHash $result[$leaf]) -cne (Get-TwHash $custom[$leaf])) { throw 'Unrelated file changed' }
+        foreach ($f in $TwTargets) {
+            if ((Get-TwHash $result[$f]) -cne (Get-TwHash $both[$f])) { throw 'Auxiliary file affected plan' }
+        }
+    }
+    $root = Join-Path (Split-Path $PSScriptRoot -Parent) ('work/tests/' + [guid]::NewGuid().ToString('N'))
+    & $entry -InputDirectory $BDirectory -Action Apply -WhatIf -BackupRoot $root *> $null
+    if (Test-Path -LiteralPath $root) { throw 'WhatIf created files' }
+
+    function Assert-BCommand($Source,$Verb,$Expected,[string]$Scope) {
+        $dest = Join-Path $root ([guid]::NewGuid().ToString('N'))
+        $options = @{ InputDirectory=$Source; Action=$Verb; BackupRoot=$dest }
+        if ($Scope) { $options.Scope = $Scope }
+        $sourceFiles = Read-TwFolder $Source -AllowMissing
+        $messages = (& $entry @options *>&1 | Out-String)
+        $saChanged = (Get-TwHash $sourceFiles[$carrier]) -cne (Get-TwHash $Expected[$carrier])
+        $refreshChanged = (Get-TwHash $sourceFiles[$loader]) -cne (Get-TwHash $Expected[$loader])
+        if (($messages -match 'B 類調整') -ne $saChanged -or ($messages -match 'refresh_on_sim_change') -ne $refreshChanged -or
+            $messages -match '保留換卡刷新') { throw "$profile CLI $Verb $Scope warnings" }
+        $runs = @(Get-ChildItem -LiteralPath $dest -Directory)
+        if ($runs.Count -ne 1) { throw "$profile CLI $Verb $Scope output" }
+        Assert-TwEqual $sourceFiles (Read-TwFolder (Join-Path $runs[0].FullName 'before') -AllowMissing) -AllowMissing
+        $resultPath = Join-Path $runs[0].FullName 'after'
+        Assert-TwEqual $Expected (Read-TwFolder $resultPath -AllowMissing) -AllowMissing
+        return $resultPath
+    }
+    # 未指定範圍時套用與還原兩項。已完成其中一項時，只補上剩餘項目。
+    $bothPath = Assert-BCommand $BDirectory Apply $both
+    $null = Assert-BCommand $bothPath Restore $original
+    $noop = Join-Path $root 'noop'
+    & $entry -InputDirectory $bothPath -Action Apply -BackupRoot $noop *> $null
+    & $entry -InputDirectory $BDirectory -Action Restore -BackupRoot $noop *> $null
+    if (Test-Path -LiteralPath $noop) { throw "$profile repeated command created files" }
+    $saPath = Assert-BCommand $BDirectory Apply $plan.After SA
+    $refreshPath = Assert-BCommand $BDirectory Apply $refreshOnly Refresh
+    $null = Assert-BCommand $refreshPath Restore $original Refresh
+    $null = Assert-BCommand $bothPath Restore $refreshOnly SA
+    $null = Assert-BCommand $bothPath Restore $plan.After Refresh
+    foreach ($path in $saPath,$refreshPath) {
+        $null = Assert-BCommand $path Apply $both
+        $null = Assert-BCommand $path Restore $original
+    }
+    $explicitPath = Assert-BCommand $BDirectory Apply $both Both
+    $null = Assert-BCommand $explicitPath Restore $original Both
+    Assert-TwEqual $original (Read-TwFolder $BDirectory -AllowMissing) -AllowMissing
+    "PASS B $profile preview, 24 transitions, SA/Refresh/Both, default Both, full restore and mismatched files refused."
 }

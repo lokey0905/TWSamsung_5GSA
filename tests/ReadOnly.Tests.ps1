@@ -46,7 +46,11 @@ foreach ($name in $TwFiles) {
     Assert-ReadOnlyResult ($rows.Count -eq 6 -and $missing.Count -eq 1 -and
         $missing[0].File -eq $name -and -not $missing[0].SHA256 -and -not $missing[0].Bytes) 'missing manifest row'
     Assert-ReadOnlyFailure { Read-TwFolder $dir } '缺少必要檔案'
-    Assert-ReadOnlyFailure { Get-TwPlan $copy Apply Both } '缺失'
+    if ($name -cin $TwTargets) {
+        Assert-ReadOnlyFailure { Read-TwFolder $dir -AllowMissing -PairOnly } '缺少必要檔案'
+    }
+    $reason = if ($name -cin $TwTargets) { '缺少必要檔案' } else { '未驗證' }
+    Assert-ReadOnlyFailure { Get-TwPlan $copy Apply Both } $reason
     Assert-ReadOnlyFailure { Save-TwFolder ($dir + '-strict') $copy } '必須備齊'
     Assert-ReadOnlyFailure { Assert-TwEqual $copy $fixture -AllowMissing } '比對失敗'
     if ($name -eq 'carrier_policy.xml') {
@@ -60,7 +64,7 @@ $argsLocal = @{InputDirectory=$source;BackupRoot=$backup}
 & $entry @argsLocal -Action Check *> $null
 & $entry @argsLocal -Action Backup -WhatIf *> $null
 foreach ($verb in 'Apply','Restore') {
-    Assert-ReadOnlyFailure { & $entry @argsLocal -Action $verb -WhatIf } '缺少必要檔案'
+    Assert-ReadOnlyFailure { & $entry @argsLocal -Action $verb -WhatIf } '未驗證'
 }
 Assert-ReadOnlyResult (-not (Test-Path -LiteralPath $backup)) 'no output for check, preview or failed plan'
 & $entry @argsLocal -Action Backup *> $null

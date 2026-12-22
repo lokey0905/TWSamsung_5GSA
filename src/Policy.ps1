@@ -1,51 +1,85 @@
-# 寫入只接受 S23 Ultra、S23+ 實測的相同六份政策。偏移量從第 0 位元組算起。
-$TwRules = [ordered]@{
-    'carrier_policy.xml' = @{
-        Scope = 'SA'
-        Offset = 2988
-        Stock = '      <nr5g_sa_bands base="none" />'
-        Trial = '  <nr5g_sa_bands base="hardware" />'
-        StockHash = '8C76A974291B1CE359850086D564986957CBD8DB8C5240806A746EB33358B2F8'
-        TrialHash = '0A4E1BFC5A877B147A1A2529BB5CF807DB2751E40740F8D4D2C3A916CBBF41D8'
-        XPath = '/policy/initial/rf_band_list[@name="rf_bands_tw_no_SA"]/nr5g_sa_bands'
-        Attribute = 'base'
-        StockValue = 'none'
-        TrialValue = 'hardware'
-    }
-    'policies.xml' = @{
-        Scope = 'Refresh'
-        Offset = 767
-        Stock = 'true" />'
-        Trial = 'false"/>'
-        StockHash = '729BC5A0852FE11C97113B97826FE4221FDDB9C1FE1381EA78F2E82C640E1D39'
-        TrialHash = 'F45507219BF3534D93B6E345F22BBA42CEF39AA1B93DE8DF816D047D8465DD83'
-        XPath = '/policy_list/policy[@file="/policyman/carrier_policy.xml"]'
-        Attribute = 'refresh_on_sim_change'
-        StockValue = 'true'
-        TrialValue = 'false'
+# 已知兩檔組合沿用來源與結果 SHA-256，其他版本由 XML 結構定位。偏移從第 0 位元組算起。
+function New-TwCarrierRule([string]$Kind,[int]$Offset,[string]$StockHash,[string]$TrialHash) {
+    $list = if ($Kind -ceq 'A') { 'rf_bands_tw_no_SA' } else { 'rf_bands_no_SA_roam' }
+    # 從下一行借四格縮排，保留換行與 NSA 元素。13 位元組的區間內有 12 個相異位置。
+    @{
+        Kind=$Kind; Scope='SA'; List=$list; Offset=$Offset
+        Stock=('none" />' + [char]10 + '    '); Trial=('hardware" />' + [char]10)
+        StockHash=$StockHash; TrialHash=$TrialHash
+        XPath='/policy/initial/rf_band_list[@name="' + $list + '"]/nr5g_sa_bands'
+        Attribute='base'; StockValue='none'; TrialValue='hardware'
     }
 }
-$TwUnchanged = [ordered]@{
-    'disable_sa_ndds.xml' = '3CECBAB5E3F99A9A78DF097399C64F2457B2BEB384E59669AD1971BB6827E3F9'
-    'generic_band_restrictions.xml' = '6015D84020396EA5627040FEAE4EB83BA55431261FDC81F7C6133B62AEAF0AA1'
-    'lte_feature_restrictions.xml' = 'A2C179173A58E1352373CF5AB46C77E7F876FFD8CEFB31007FA1B098BF189D29'
-    'pre.xml' = 'C4BEF198A9BC66DBF5B693032F9EABC7C521E03E8CFA17644F6ABC38EF0F35FD'
+$TwCarrierRules = @{
+    'S23' = New-TwCarrierRule 'A' 3015 '8C76A974291B1CE359850086D564986957CBD8DB8C5240806A746EB33358B2F8' '47DE5683023A43B4B99B82BDA320B2C37F77CEA25303CEC10A7DF1D8BC841147'
+    'S23FE' = New-TwCarrierRule 'B' 1457 'B43D29B2C3F55C5BF6D1F220ADE1996AE851F3D1CDE1D93F26D50C9773CF34FE' '01BD8AE35A9A61FE93B475312439E8CB3E622CBACBD07D0BB76A5F15E6FC8DAB'
+    'Shared3032' = New-TwCarrierRule 'B' 1300 '9E58E70F54D1C85FE68093FA617F90934A5A2535EB318F54A5DB4D83101828DA' 'E6DF143061F538D1E82F93482FE5EC20DB00D00DDECB030E72E8C26E3AA3A6AA'
+    'Flip3' = New-TwCarrierRule 'B' 1453 'F035AF01B7CC67E62D3A6E86C765B14AD3AA8F7C31E5F2A90B40D4CF74753578' '9595295E3D999AAE6FA7B0AA241CAB1FFCB775468ABBC948E45960BE1F4BF6F7'
 }
-$TwFiles = @($TwRules.Keys) + @($TwUnchanged.Keys)
+# 舊版 S23 已開放台灣清單。套用略過，還原則使用原來的 35 位元組區間。
+$TwLegacy = $TwCarrierRules.S23.Clone()
+$TwLegacy.Offset = 2988
+$TwLegacy.Stock = '      <nr5g_sa_bands base="none" />'
+$TwLegacy.Trial = '  <nr5g_sa_bands base="hardware" />'
+$TwLegacy.TrialHash = '0A4E1BFC5A877B147A1A2529BB5CF807DB2751E40740F8D4D2C3A916CBBF41D8'
+
+# 換卡刷新依兩檔組合配對。
+$TwRefreshXPath = '/policy_list/policy[@file="/policyman/carrier_policy.xml"]'
+function New-TwRefreshRule([int]$Offset,[string]$StockHash,[string]$TrialHash) {
+    @{
+        List='-'; Scope='Refresh'; Offset=$Offset
+        Stock='true" />'; Trial='false"/>'
+        StockHash=$StockHash; TrialHash=$TrialHash
+        XPath=$TwRefreshXPath; Attribute='refresh_on_sim_change'
+        StockValue='true'; TrialValue='false'
+    }
+}
+$TwRefreshRules = @{
+    'S23' = New-TwRefreshRule 767 '729BC5A0852FE11C97113B97826FE4221FDDB9C1FE1381EA78F2E82C640E1D39' 'F45507219BF3534D93B6E345F22BBA42CEF39AA1B93DE8DF816D047D8465DD83'
+    'S21FE' = New-TwRefreshRule 782 'BE7B72AF733F9CA6227C3A1A60E9BF4CF7BD8703F7C2E99CC546C5F7F207E959' 'CFF91C72823F6857F95089856811D2F34B06D71A4B46635B4ACAC9C452F00282'
+    'S23FE' = New-TwRefreshRule 767 '86E6813F5DA52D13E854F3128676D65DBC3263D671E68C504DD70A7E6ED1E981' 'D21FB1A271F04663E7B6B6F324AB4910B2A5FFF70056C3C0998BDF9C30C57CF3'
+    'Flip3' = New-TwRefreshRule 784 '3CEE5EC640B6BC82DC75BCCE2A7F9DD30457866097ED331C62FA1AE1205A460D' 'EE3FEA631BAD09E142C045495D98B122AD586DE834E2503A731D7381901F101A'
+    'A52' = New-TwRefreshRule 442 '3D37572A86083AA2D4835B465048BAEDACFE4967463061D79058D0C905A2CD21' 'E84BB49717E41931BF9541A482A867B5E9DF21EE47C7C16BC9FB672F1A94535F'
+}
+# 兩份目標檔決定修補方式。其餘路徑只用於唯讀檢查及備份。
+$TwTargets = 'carrier_policy.xml','policies.xml'
+$TwFiles = $TwTargets + @('disable_sa_ndds.xml','generic_band_restrictions.xml','lte_feature_restrictions.xml','pre.xml')
+$TwProfiles = @{
+    'S23'   = @{ Carrier='S23';        'policies.xml'=$TwRefreshRules.S23.StockHash }
+    'S23FE' = @{ Carrier='S23FE';      'policies.xml'=$TwRefreshRules.S23FE.StockHash }
+    'S21FE' = @{ Carrier='Shared3032'; 'policies.xml'=$TwRefreshRules.S21FE.StockHash }
+    'Flip3' = @{ Carrier='Flip3';      'policies.xml'=$TwRefreshRules.Flip3.StockHash }
+    'A52'   = @{ Carrier='Shared3032'; 'policies.xml'=$TwRefreshRules.A52.StockHash }
+}
+
+function Initialize-TwPolicyTypes {
+    if (-not ('TwSa.PolicyPort' -as [type])) {
+        $refs = @('System.IO.Ports','System.Collections','System.Runtime','System.Diagnostics.Process',
+                  'System.ComponentModel.Primitives','System.Security.Cryptography','System.Threading',
+                  'System.Xml.ReaderWriter','System.Xml.XDocument','System.Linq','System.Text.Encoding.Extensions','System.Memory')
+        $paths = @('PolicyXml.cs','SamsungPolicyPort.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+        Add-Type -LiteralPath $paths -ReferencedAssemblies $refs
+    }
+    if (![TwSa.PolicyPort].GetField('PolicyRevision') -or [TwSa.PolicyPort]::PolicyRevision -ne 4 -or
+        !('TwSa.PolicyXml' -as [type])) {
+        throw '目前已載入舊版傳輸模組，請開啟新的 PowerShell 7 工作階段再執行。'
+    }
+}
 
 function Get-TwHash([byte[]]$Bytes) {
     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Bytes))
 }
 
-function Read-TwFolder([string]$Directory, [switch]$AllowMissing) {
+function Read-TwFolder([string]$Directory, [switch]$AllowMissing, [switch]$PairOnly) {
     $item = Get-Item -LiteralPath $Directory -ErrorAction Stop
     if (-not $item.PSIsContainer) { throw '輸入路徑必須是資料夾。' }
     $root = $item.FullName
     $result = @{}
-    foreach ($name in $TwFiles) {
+    $names = if ($PairOnly) { $TwTargets } else { $TwFiles }
+    foreach ($name in $names) {
         try { $file = Get-Item -LiteralPath (Join-Path $root $name) -Force -ErrorAction Stop }
         catch [System.Management.Automation.ItemNotFoundException] {
-            if ($AllowMissing) { continue }
+            if ($AllowMissing -and !$PairOnly) { continue }
             throw "缺少必要檔案：$name"
         }
         if ($file.PSIsContainer -or $file.Length -lt 1 -or $file.Length -gt 131072) { throw "檔案大小不符：$name" }
@@ -54,8 +88,10 @@ function Read-TwFolder([string]$Directory, [switch]$AllowMissing) {
     return $result
 }
 
-function Get-TwStates([hashtable]$Files) {
-    foreach ($name in $TwFiles) {
+# 單檔雜湊只供顯示。已知兩檔組合和新結構分開驗證。
+function Get-TwStates([hashtable]$Files,[switch]$PairOnly) {
+    $names = if ($PairOnly) { $TwTargets } else { $TwFiles }
+    foreach ($name in $names) {
         if (-not $Files.ContainsKey($name)) {
             [pscustomobject]@{ File=$name; State='Missing'; Value='-'; Bytes=$null; SHA256='' }
             continue
@@ -63,15 +99,41 @@ function Get-TwStates([hashtable]$Files) {
         $hash = Get-TwHash $Files[$name]
         $state = 'Unknown'
         $value = '-'
-        if ($TwRules.Contains($name)) {
-            $rule = $TwRules[$name]
-            if ($hash -ceq $rule.StockHash) { $state = 'Stock'; $value = $rule.StockValue }
-            if ($hash -ceq $rule.TrialHash) { $state = 'Trial'; $value = $rule.TrialValue }
-        } elseif ($hash -ceq $TwUnchanged[$name]) {
-            $state = 'Stock'
+        if ($name -ceq 'carrier_policy.xml') {
+            foreach ($rule in $TwCarrierRules.Values) {
+                if ($hash -ceq $rule.StockHash) { $state='Stock'; $value='none' }
+                if ($hash -ceq $rule.TrialHash) { $state='Trial'; $value='hardware' }
+            }
+            if ($hash -ceq $TwLegacy.TrialHash) { $state='Trial'; $value='hardware (舊版)' }
+        } elseif ($name -ceq 'policies.xml' -and $hash -cin $TwRefreshRules.Values.TrialHash) {
+            $state='Trial'; $value='false'
+        } elseif ($name -cnotin $TwTargets) {
+            $state='Auxiliary'
+        } else {
+            foreach ($profile in $TwProfiles.Values) {
+                if ($hash -ceq $profile[$name]) {
+                    $state='Stock'
+                    if ($name -ceq 'policies.xml') { $value='true' }
+                    break
+                }
+            }
         }
         [pscustomobject]@{ File=$name; State=$state; Value=$value; Bytes=$Files[$name].Length; SHA256=$hash }
     }
+}
+
+function Get-TwProfileName([hashtable]$Files) {
+    foreach ($name in $TwTargets) { if (!$Files.ContainsKey($name)) { return } }
+    $sa = Get-TwHash $Files['carrier_policy.xml']
+    $loader = Get-TwHash $Files['policies.xml']
+    $matching = @(foreach ($key in $TwProfiles.Keys) {
+        $carrier = $TwCarrierRules[$TwProfiles[$key].Carrier]
+        $refresh = $TwRefreshRules[$key]
+        if ($loader -cnotin $refresh.StockHash,$refresh.TrialHash) { continue }
+        if ($sa -cin $carrier.StockHash,$carrier.TrialHash -or
+            ($key -ceq 'S23' -and $sa -ceq $TwLegacy.TrialHash)) { $key }
+    })
+    if ($matching.Count -eq 1) { return $matching[0] }
 }
 
 function Get-TwXml([byte[]]$Bytes) {
@@ -97,10 +159,9 @@ function Get-TwRefreshSummary([hashtable]$Files) {
     if (-not $Files.ContainsKey('policies.xml')) { return '查無 policies.xml' }
     try {
         $doc = Get-TwXml $Files['policies.xml']
-        $rule = $TwRules['policies.xml']
-        $nodes = $doc.SelectNodes($rule.XPath)
+        $nodes = $doc.SelectNodes($TwRefreshXPath)
         if ($nodes.Count -eq 1) {
-            $value = $nodes[0].GetAttribute($rule.Attribute)
+            $value = $nodes[0].GetAttribute('refresh_on_sim_change')
             if ($value -cin 'true','false') { return $value }
         }
     } catch [System.Management.Automation.MethodInvocationException] {
@@ -109,32 +170,91 @@ function Get-TwRefreshSummary([hashtable]$Files) {
     return '無法確認'
 }
 
+# 未知版本不推測原廠值。還原只能引用可重現現況的原始備份。
+function New-TwStructuralPlan($Files,$Action,$Scope,$Route,$OriginalFiles) {
+    Initialize-TwPolicyTypes
+    $kind = $Route.Kind
+    $carrier = 'carrier_policy.xml'
+    $loader = 'policies.xml'
+    $restoring = $Action -eq 'Restore'
+    if ($restoring -and (!$OriginalFiles -or !$OriginalFiles.ContainsKey($carrier) -or !$OriginalFiles.ContainsKey($loader))) {
+        throw '新組合還原需要兩份原始備份，請以 -OriginalDirectory 指向套用前的 before 資料夾。'
+    }
+    $after = $Files.Clone()
+    $order = if ($restoring) { $loader,$carrier } else { $carrier,$loader }
+    $changes = foreach ($name in $order) {
+        $isSA = $name -ceq $carrier
+        $current = $Files[$name]
+        $goal = if ($isSA) { 'hardware' } else { 'false' }
+        $selected = $Scope -eq 'Both' -or ($isSA -and $Scope -eq 'SA') -or (!$isSA -and $Scope -eq 'Refresh')
+        try {
+            $from = [TwSa.PolicyXml]::Value($name,$current,$kind)
+            if ($isSA -and $from -cne $Route.SaBase) { throw '分支與目標節點不一致。' }
+            if ($restoring) {
+                $stock = $OriginalFiles[$name]
+                if ([Linq.Enumerable]::SequenceEqual[byte]($stock,$current)) { continue }
+            } else {
+                if (!$selected -or $from -ceq $goal) { continue }
+                $stock = $current
+            }
+            $offset = $width = 0
+            $patched = [TwSa.PolicyXml]::Apply($name,$stock,$kind,[ref]$offset,[ref]$width)
+            if ($restoring -and ![Linq.Enumerable]::SequenceEqual[byte]($patched,$current)) {
+                throw '原始備份無法重現目前內容。'
+            }
+            if (!$selected) { continue }
+            if ($restoring) { $after[$name] = $stock } else { $after[$name] = $patched }
+            $to = [TwSa.PolicyXml]::Value($name,$after[$name],$kind)
+        } catch {
+            throw "未驗證的 XML 或備份不符，停止處理 $name。$($_.Exception.GetBaseException().Message)"
+        }
+        [pscustomobject]@{
+            File=$name
+            List=if (!$isSA) { '-' } elseif ($kind -ceq 'A') { 'rf_bands_tw_no_SA' } else { 'rf_bands_no_SA_roam' }
+            Attribute=if ($isSA) { 'base' } else { 'refresh_on_sim_change' }
+            From=$from; To=$to; Offset=$offset; Width=$width
+        }
+    }
+    $next = Get-TwPolicyRoute $after
+    if ($next.Kind -cne $kind -or $next.CaseNumber -ne $Route.CaseNumber -or
+        $next.SaBase -cne [TwSa.PolicyXml]::Value($carrier,$after[$carrier],$kind)) {
+        throw '修補前後的台灣分支或 SA 基準不符。'
+    }
+    [pscustomobject]@{ Profile='XML'; Kind=$kind; Changes=@($changes); After=$after; Structural=$true }
+}
+
 function Get-TwPlan {
     param(
         [hashtable]$Files,
         [ValidateSet('Apply','Restore')][string]$Action,
-        [ValidateSet('Both','SA','Refresh')][string]$Scope
+        [ValidateSet('Both','SA','Refresh')][string]$Scope = 'Both',
+        [hashtable]$OriginalFiles
     )
-    $unknown = @(Get-TwStates $Files | Where-Object State -notin 'Stock','Trial')
-    $route = Get-TwPolicyRoute $Files
-    if ($route.Kind -cne 'A' -or !$route.KnownSample -or $unknown.Count) {
-        $reason = switch ($route.Kind) {
-            'A' { 'A 類仍需六份檔案完整匹配。' }
-            'B' { 'B 類只提供離線模擬，不可修改跨區共用清單。' }
-            'C' { 'C 類已允許硬體 SA 頻段，無需修改。' }
-            default { '無法辨識台灣適用分支。' }
-        }
-        $names = if ($unknown.Count) { $unknown.File -join ', ' } else { 'carrier_policy.xml' }
-        throw "$reason 必要檔案缺失或未驗證，停止修改：$names"
+    foreach ($name in $TwTargets) {
+        if (!$Files.ContainsKey($name)) { throw "缺少必要檔案 $name，政策組合未驗證。" }
     }
+    $route = Get-TwPolicyRoute $Files
+    $profile = Get-TwProfileName $Files
+    if ($route.Kind -cnotin 'A','B') {
+        throw "未驗證的台灣分支或無需修改 carrier_policy.xml。$($route.Summary)"
+    }
+    if ($null -ne $OriginalFiles -and $Action -ne 'Restore') { throw '原始備份僅供還原使用。' }
+    if (!$profile -or $null -ne $OriginalFiles) {
+        return New-TwStructuralPlan $Files $Action $Scope $route $OriginalFiles
+    }
+    $sa = $TwCarrierRules[$TwProfiles[$profile].Carrier]
+    if ($route.Kind -cne $sa.Kind) { throw '台灣分支與已核對的政策組合不符。' }
+    $refresh = $TwRefreshRules[$profile]
+    if ((Get-TwHash $Files['carrier_policy.xml']) -ceq $TwLegacy.TrialHash) { $sa = $TwLegacy }
+    $rules = [ordered]@{ 'carrier_policy.xml'=$sa; 'policies.xml'=$refresh }
 
     # 套用時先改 SA，還原時先恢復刷新設定。已在目標狀態的檔案會略過。
-    $order = @($TwRules.Keys)
+    $order = @($rules.Keys)
     $target = 'Trial'
     if ($Action -eq 'Restore') { [array]::Reverse($order); $target = 'Stock' }
     $after = $Files.Clone()
     $changes = foreach ($name in $order) {
-        $rule = $TwRules[$name]
+        $rule = $rules[$name]
         if ($Scope -ne 'Both' -and $Scope -ne $rule.Scope) { continue }
         $original = $Files[$name]
         if ((Get-TwHash $original) -ceq $rule[$target+'Hash']) { continue }
@@ -160,11 +280,11 @@ function Get-TwPlan {
         if ($doc.OuterXml -cne (Get-TwXml $next).OuterXml) { throw "XML 出現額外差異：$name" }
         $after[$name] = $next
         [pscustomobject]@{
-            File=$name; Attribute=$rule.Attribute; From=$rule[$from+'Value']
+            File=$name; List=$rule.List; Attribute=$rule.Attribute; From=$rule[$from+'Value']
             To=$rule[$target+'Value']; Offset=$offset; Width=$new.Length
         }
     }
-    [pscustomobject]@{ Changes=@($changes); After=$after }
+    [pscustomobject]@{ Profile=$profile; Kind=$route.Kind; Changes=@($changes); After=$after; Structural=$false }
 }
 
 function Assert-TwEqual([hashtable]$Expected,[hashtable]$Actual,[switch]$AllowMissing) {
@@ -179,10 +299,14 @@ function Assert-TwEqual([hashtable]$Expected,[hashtable]$Actual,[switch]$AllowMi
     }
 }
 
-function Save-TwFolder([string]$Path,[hashtable]$Files,[switch]$AllowMissing) {
+function Save-TwFolder([string]$Path,[hashtable]$Files,[switch]$AllowMissing,[switch]$PairOnly) {
+    if ($PairOnly -and ($Files.Count -ne 2 -or !$Files.ContainsKey($TwTargets[0]) -or !$Files.ContainsKey($TwTargets[1]))) {
+        throw '兩份目標檔必須同時備份。'
+    }
     $present = @($TwFiles | Where-Object { $Files.ContainsKey($_) })
     if (-not $present.Count) { throw '未讀到任何政策檔，無法建立備份。請確認插卡狀態及診斷介面。' }
-    if (-not $AllowMissing -and $present.Count -ne $TwFiles.Count) { throw '寫入及還原前必須備齊六份政策。' }
+    if ($PairOnly) { $AllowMissing = $true }
+    if (!$AllowMissing -and $present.Count -ne $TwFiles.Count) { throw '完整備份模式必須備齊六份政策。' }
     $null = New-Item -ItemType Directory -Path $Path -ErrorAction Stop
     foreach ($name in $present) {
         $file = Join-Path $Path $name
@@ -191,5 +315,5 @@ function Save-TwFolder([string]$Path,[hashtable]$Files,[switch]$AllowMissing) {
         finally { $stream.Dispose() }
     }
     Assert-TwEqual $Files (Read-TwFolder $Path -AllowMissing:$AllowMissing) -AllowMissing:$AllowMissing
-    Get-TwStates $Files | Export-Csv -LiteralPath (Join-Path $Path 'SHA256.csv') -Encoding utf8BOM
+    Get-TwStates $Files -PairOnly:$PairOnly | Export-Csv -LiteralPath (Join-Path $Path 'SHA256.csv') -Encoding utf8BOM
 }

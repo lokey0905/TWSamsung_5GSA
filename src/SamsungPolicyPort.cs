@@ -7,9 +7,12 @@ using System.Text;
 
 namespace TwSa
 {
-    // Reads are limited to known policy paths. Writes also require exact digest pairs.
+    // Reads are limited to known policy paths. Writes require known digests or a byte-exact replay of the XML patch.
     public sealed class PolicyPort : IDisposable
     {
+        // Increment when adding digest pairs that require a fresh host session.
+        public const int PolicyRevision = 4;
+
         private enum Op : byte
         {
             Hello = 0, Open = 2, Close = 3, Read = 4, Write = 5, Stat = 15, Lstat = 16, StatFs = 19
@@ -65,6 +68,16 @@ namespace TwSa
         }
 
         public void Replace(string leaf, byte[] expected, byte[] desired)
+            => ReplaceCore(leaf, expected, desired, null, false);
+
+        // An unknown revision can only use the same two XML edits in either direction.
+        public void ReplaceXml(string leaf, byte[] expected, byte[] desired, string kind, bool restore)
+        {
+            Check(kind == "A" || kind == "B", "Invalid policy branch.");
+            ReplaceCore(leaf, expected, desired, kind, restore);
+        }
+
+        private void ReplaceCore(string leaf, byte[] expected, byte[] desired, string kind, bool restore)
         {
             Check(enableWrites, "This connection is read-only.");
             Check(expected != null && desired != null && expected.Length <= MaxBytes &&
@@ -74,7 +87,17 @@ namespace TwSa
             byte[] before = (byte[])expected.Clone();
             byte[] after = (byte[])desired.Clone();
             int offset;
-            byte[] slice = ValidateChange(leaf, before, after, out offset);
+            byte[] slice;
+            if (kind == null)
+                slice = ValidateChange(leaf, before, after, out offset);
+            else
+            {
+                int width;
+                byte[] patched = PolicyXml.Apply(leaf, restore ? after : before, kind, out offset, out width);
+                Check(Same(patched, restore ? before : after), "Unexpected XML patch or backup.");
+                slice = new byte[width];
+                Array.Copy(after, offset, slice, 0, width);
+            }
 
             lock (gate)
             {
@@ -113,34 +136,76 @@ namespace TwSa
             }
         }
 
-        // Each digest pair pins both directions of a change to one tested file revision.
+        // A five-file profile requires an explicit ENOENT for its one absent path.
+        public void AssertMissing(string leaf)
+        {
+            Check(enableWrites && (leaf == "pre.xml" || leaf == "disable_sa_ndds.xml"),
+                  "Expected absence is not permitted for this policy.");
+            lock (gate)
+                Check(Size(PolicyPath(leaf), false, allowMissing: true) == 0, "Unexpected policy present.");
+        }
+
+        // Bind the direction, exact image pair and the only permitted byte range independently of the planner.
         private static byte[] ValidateChange(string leaf, byte[] before, byte[] after, out int offset)
         {
-            string originalHash, modifiedHash, originalText, modifiedText;
-            switch (leaf)
-            {
-                case Carrier:
-                    offset = 2988;
-                    originalHash = "8C76A974291B1CE359850086D564986957CBD8DB8C5240806A746EB33358B2F8";
-                    modifiedHash = "0A4E1BFC5A877B147A1A2529BB5CF807DB2751E40740F8D4D2C3A916CBBF41D8";
-                    originalText = "      <nr5g_sa_bands base=\"none\" />";
-                    modifiedText = "  <nr5g_sa_bands base=\"hardware\" />";
-                    break;
-                case Loader:
-                    offset = 767;
-                    originalHash = "729BC5A0852FE11C97113B97826FE4221FDDB9C1FE1381EA78F2E82C640E1D39";
-                    modifiedHash = "F45507219BF3534D93B6E345F22BBA42CEF39AA1B93DE8DF816D047D8465DD83";
-                    originalText = "true\" />";
-                    modifiedText = "false\"/>";
-                    break;
-                default:
-                    throw new ArgumentException("This policy cannot be edited.", nameof(leaf));
-            }
-
             string from = Convert.ToHexString(SHA256.HashData(before));
             string to = Convert.ToHexString(SHA256.HashData(after));
-            bool apply = from == originalHash && to == modifiedHash;
-            Check(apply || (from == modifiedHash && to == originalHash), "Unrecognized policy digest pair.");
+            string originalText, modifiedText;
+            bool apply;
+            if (leaf == Carrier)
+            {
+                const string legacy = "0A4E1BFC5A877B147A1A2529BB5CF807DB2751E40740F8D4D2C3A916CBBF41D8";
+                (string stock, string trial, int position) = before.Length switch
+                {
+                    6741 => ("8C76A974291B1CE359850086D564986957CBD8DB8C5240806A746EB33358B2F8",
+                             "47DE5683023A43B4B99B82BDA320B2C37F77CEA25303CEC10A7DF1D8BC841147", 3015),
+                    3766 => ("B43D29B2C3F55C5BF6D1F220ADE1996AE851F3D1CDE1D93F26D50C9773CF34FE",
+                             "01BD8AE35A9A61FE93B475312439E8CB3E622CBACBD07D0BB76A5F15E6FC8DAB", 1457),
+                    3032 => ("9E58E70F54D1C85FE68093FA617F90934A5A2535EB318F54A5DB4D83101828DA",
+                             "E6DF143061F538D1E82F93482FE5EC20DB00D00DDECB030E72E8C26E3AA3A6AA", 1300),
+                    3727 => ("F035AF01B7CC67E62D3A6E86C765B14AD3AA8F7C31E5F2A90B40D4CF74753578",
+                             "9595295E3D999AAE6FA7B0AA241CAB1FFCB775468ABBC948E45960BE1F4BF6F7", 1453),
+                    _ => throw new InvalidOperationException("Unrecognized policy digest pair.")
+                };
+                apply = from == stock && to == trial;
+                if (from == legacy && to == stock && before.Length == 6741)
+                {
+                    // Accept the previous S23 Taiwan-only image for restoration, never as a write target.
+                    offset = 2988;
+                    originalText = "      <nr5g_sa_bands base=\"none\" />";
+                    modifiedText = "  <nr5g_sa_bands base=\"hardware\" />";
+                }
+                else
+                {
+                    Check(apply || (from == trial && to == stock), "Unrecognized policy digest pair.");
+                    offset = position;
+                    originalText = "none\" />\n    ";
+                    modifiedText = "hardware\" />\n";
+                }
+            }
+            else if (leaf == Loader)
+            {
+                (string stock, string trial, int position) = before.Length switch
+                {
+                    1886 => ("729BC5A0852FE11C97113B97826FE4221FDDB9C1FE1381EA78F2E82C640E1D39",
+                             "F45507219BF3534D93B6E345F22BBA42CEF39AA1B93DE8DF816D047D8465DD83", 767),
+                    1776 => ("BE7B72AF733F9CA6227C3A1A60E9BF4CF7BD8703F7C2E99CC546C5F7F207E959",
+                             "CFF91C72823F6857F95089856811D2F34B06D71A4B46635B4ACAC9C452F00282", 782),
+                    1887 => ("86E6813F5DA52D13E854F3128676D65DBC3263D671E68C504DD70A7E6ED1E981",
+                             "D21FB1A271F04663E7B6B6F324AB4910B2A5FFF70056C3C0998BDF9C30C57CF3", 767),
+                    1779 => ("3CEE5EC640B6BC82DC75BCCE2A7F9DD30457866097ED331C62FA1AE1205A460D",
+                             "EE3FEA631BAD09E142C045495D98B122AD586DE834E2503A731D7381901F101A", 784),
+                    1685 => ("3D37572A86083AA2D4835B465048BAEDACFE4967463061D79058D0C905A2CD21",
+                             "E84BB49717E41931BF9541A482A867B5E9DF21EE47C7C16BC9FB672F1A94535F", 442),
+                    _ => throw new InvalidOperationException("Unrecognized policy digest pair.")
+                };
+                apply = from == stock && to == trial;
+                Check(apply || (from == trial && to == stock), "Unrecognized policy digest pair.");
+                offset = position;
+                originalText = "true\" />";
+                modifiedText = "false\"/>";
+            }
+            else throw new ArgumentException("This policy cannot be edited.", nameof(leaf));
             string oldText = apply ? originalText : modifiedText;
             byte[] patch = Encoding.ASCII.GetBytes(apply ? modifiedText : originalText);
             Check(oldText.Length == patch.Length &&

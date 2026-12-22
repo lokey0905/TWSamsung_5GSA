@@ -1,12 +1,21 @@
 #requires -Version 7.4
 param(
     [string]$OriginalDirectory = (Join-Path $PSScriptRoot '../outputs/s23u-round2-sim-reinsert-20261218/original'),
-    [string]$TrialDirectory = (Join-Path $PSScriptRoot '../outputs/s23u-round2-sim-reinsert-20261218/after-insert-2')
+    [string]$TrialDirectory = (Join-Path $PSScriptRoot '../outputs/s23u-round2-sim-reinsert-20261218/after-insert-2'),
+    [string[]]$BDirectory = @()
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $original = (Resolve-Path -LiteralPath $OriginalDirectory).Path
 $trial = (Resolve-Path -LiteralPath $TrialDirectory).Path
+. (Join-Path $PSScriptRoot '../src/Policy.ps1')
+$stockA = Read-TwFolder $original
+$newA = (Get-TwPlan $stockA Apply Both).After
+$legacyA = Read-TwFolder $trial
+Assert-TwEqual $stockA (Get-TwPlan $legacyA Restore Both).After
+if (![Linq.Enumerable]::SequenceEqual[byte]($legacyA['policies.xml'],$newA['policies.xml'])) {
+    throw 'Unexpected change to the A refresh patch'
+}
 
 # 測試只在記憶體替換序列埠，連編譯時都不引用 System.IO.Ports。
 $source = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../src/SamsungPolicyPort.cs') -Raw
@@ -23,6 +32,8 @@ foreach ($old in $edits.Keys) {
 if ($source -match 'SerialPort|System\.IO\.Ports' -or ('TwSaOffline.PolicyPort' -as [type])) {
     throw 'Cannot guarantee an isolated test. Check the source and run in a fresh pwsh process.'
 }
+$xml = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../src/PolicyXml.cs') -Raw
+$source += [Environment]::NewLine + $xml.Replace('namespace TwSa','namespace TwSaOffline') + [Environment]::NewLine
 $source += @'
 namespace TwSaOffline
 {
@@ -34,6 +45,7 @@ namespace TwSaOffline
         public static readonly Dictionary<string, byte[]> Files = new Dictionary<string, byte[]>();
         public static string Fault;
         public static int Writes, Opens, Closes, Live;
+        public static int CarrierOffset = 3015, CarrierWidth = 13, LoaderOffset = 767;
         private readonly Queue<byte> stream = new Queue<byte>();
         private string file;
         private int flags;
@@ -111,11 +123,11 @@ namespace TwSaOffline
                     Writes++;
                     int n = b.Length - 12, pos = Get(b,8);
                     if (flags != 2 || Get(b,4) != fd ||
-                        !(file == "carrier_policy.xml" && pos == 2988 && n == 35 ||
-                          file == "policies.xml" && pos == 767 && n == 8)) throw new Exception("Unexpected write");
+                        !(file == "carrier_policy.xml" && pos == CarrierOffset && n == CarrierWidth ||
+                          file == "policies.xml" && pos == LoaderOffset && n == 8)) throw new Exception("Unexpected write");
                     if (Fault == "short") n--;
                     if (Fault != "stale") Array.Copy(b,12,Files[file],pos,n);
-                    r = new byte[20]; Put(r,4,fd); Put(r,8,pos); Put(r,12,n); break;
+                    r = new byte[20]; Put(r,4,fd); Put(r,8,Fault == "wrongOffset" ? pos + 1 : pos); Put(r,12,n); break;
                 default: throw new Exception("Unexpected operation");
             }
             Array.Copy(b,r,4);
@@ -128,7 +140,7 @@ namespace TwSaOffline
     }
 }
 '@
-Add-Type -TypeDefinition $source -ReferencedAssemblies System.Collections,System.Runtime,System.Diagnostics.Process,System.Security.Cryptography,System.Threading
+Add-Type -TypeDefinition $source -ReferencedAssemblies System.Collections,System.Runtime,System.Diagnostics.Process,System.Security.Cryptography,System.Threading,System.Xml.ReaderWriter,System.Xml.XDocument,System.Linq,System.Text.Encoding.Extensions,System.Memory
 
 function Assert-TransportFailure([scriptblock]$Run, [string]$Message, [int]$Writes = 0) {
     $prior = [TwSaOffline.Fixture]::Writes
@@ -143,7 +155,7 @@ function Assert-TransportFailure([scriptblock]$Run, [string]$Message, [int]$Writ
 
 $files = [TwSaOffline.Fixture]::Files
 $names = 'carrier_policy.xml','policies.xml','pre.xml','disable_sa_ndds.xml','generic_band_restrictions.xml','lte_feature_restrictions.xml'
-foreach ($name in $names) { $files[$name] = [IO.File]::ReadAllBytes((Join-Path $original $name)) }
+foreach ($name in $names) { $files[$name] = $stockA[$name].Clone() }
 $ro = [TwSaOffline.PolicyPort]::new('offline',$false)
 try {
     foreach ($name in $names) {
@@ -182,7 +194,7 @@ try {
 if ([TwSaOffline.Fixture]::Writes -ne 0) { throw 'Read-only check issued a write' }
 foreach ($name in $names[0..1]) {
     $before = $files[$name].Clone()
-    $after = [IO.File]::ReadAllBytes((Join-Path $trial $name))
+    $after = $newA[$name]
     $port = [TwSaOffline.PolicyPort]::new('offline',$true)
     try {
         Assert-TransportFailure { $port.ReadOptional($name) } 'read-only connection'
@@ -199,13 +211,59 @@ foreach ($name in $names[0..1]) {
 }
 if ([TwSaOffline.Fixture]::Writes -ne 4) { throw 'Unexpected successful write count' }
 
+# 舊版只接受還原，不允許把原廠檔寫成舊版或在兩種修改版間直接轉換。
+$name = 'carrier_policy.xml'
+$port = [TwSaOffline.PolicyPort]::new('offline',$true)
+try {
+    Assert-TransportFailure { $port.Replace($name,$stockA[$name],$legacyA[$name]) } 'digest pair'
+    $files[$name] = $legacyA[$name].Clone()
+    Assert-TransportFailure { $port.Replace($name,$legacyA[$name],$newA[$name]) } 'digest pair'
+    [TwSaOffline.Fixture]::CarrierOffset = 2988
+    [TwSaOffline.Fixture]::CarrierWidth = 35
+    $port.Replace($name,$legacyA[$name],$stockA[$name])
+    if ([TwSaOffline.Fixture]::Writes -ne 5 -or
+        ![Linq.Enumerable]::SequenceEqual[byte]($stockA[$name],$files[$name])) { throw 'Legacy restore failed' }
+} finally {
+    [TwSaOffline.Fixture]::CarrierOffset = 3015
+    [TwSaOffline.Fixture]::CarrierWidth = 13
+    $port.Dispose()
+}
+
+# 只有指定路徑的完整 LSTAT ENOENT 回應可以證明缺檔。
+$port = [TwSaOffline.PolicyPort]::new('offline',$true)
+try {
+    $opens = [TwSaOffline.Fixture]::Opens
+    foreach ($leaf in 'pre.xml','disable_sa_ndds.xml','carrier_policy.xml','policies.xml','generic_band_restrictions.xml','lte_feature_restrictions.xml') {
+        $saved = $files[$leaf]
+        $null = $files.Remove($leaf)
+        try {
+            if ($leaf -notin 'pre.xml','disable_sa_ndds.xml') {
+                Assert-TransportFailure { $port.AssertMissing($leaf) } ''
+                continue
+            }
+            $port.AssertMissing($leaf)
+            foreach ($fault in 'refused','denied','truncated') {
+                [TwSaOffline.Fixture]::Fault = $fault
+                Assert-TransportFailure { $port.AssertMissing($leaf) } ''
+            }
+        } finally {
+            [TwSaOffline.Fixture]::Fault = ''
+            $files[$leaf] = $saved
+        }
+        Assert-TransportFailure { $port.AssertMissing($leaf) } ''
+    }
+    if ([TwSaOffline.Fixture]::Opens -ne $opens -or [TwSaOffline.Fixture]::Writes -ne 5) {
+        throw 'Unexpected open or write during absence checks'
+    }
+} finally { $port.Dispose() }
+
 $faults = @{
     hello='negotiation'; space='free space'; symlink='regular policy'; large='policy size'
     descriptor='mismatched EFS read'; changed='read/write descriptor'; short='ambiguous write'; stale='Reopened policy'
 }
 $name = 'policies.xml'
 $before = $files[$name].Clone()
-$after = [IO.File]::ReadAllBytes((Join-Path $trial $name))
+$after = $newA[$name]
 foreach ($fault in $faults.Keys) {
     [TwSaOffline.Fixture]::Fault = $fault
     $files[$name] = $before.Clone()
@@ -214,7 +272,156 @@ foreach ($fault in $faults.Keys) {
         try { $port.Replace($name,$before,$after) } finally { $port.Dispose() }
     } $faults[$fault] ([int]($fault -in 'short','stale'))
 }
+[TwSaOffline.Fixture]::Fault = ''
+
+# S21 FE 與 A52 共用 SA 檔，刷新位置與結果則依各組原廠樣本獨立核對。
+function Test-BLoader($Port,[hashtable]$Stock,[hashtable]$SaOnly) {
+    $loader = 'policies.xml'
+    $before = $Stock[$loader]
+    $profile = Get-TwProfileName $Stock
+    $length,$offset,$digest = switch -CaseSensitive ($profile) {
+        'S21FE' { 1776,782,'CFF91C72823F6857F95089856811D2F34B06D71A4B46635B4ACAC9C452F00282' }
+        'S23FE' { 1887,767,'D21FB1A271F04663E7B6B6F324AB4910B2A5FFF70056C3C0998BDF9C30C57CF3' }
+        'Flip3' { 1779,784,'EE3FEA631BAD09E142C045495D98B122AD586DE834E2503A731D7381901F101A' }
+        'A52' { 1685,442,'E84BB49717E41931BF9541A482A867B5E9DF21EE47C7C16BC9FB672F1A94535F' }
+        default { throw 'Unknown B loader fixture' }
+    }
+    if ($before.Length -ne $length) { throw "Unexpected $profile loader length" }
+    $after = $before.Clone()
+    [Text.Encoding]::ASCII.GetBytes('false"/>').CopyTo($after,$offset)
+    if ((Get-TwHash $after) -cne $digest) { throw "Unexpected $profile loader fixture" }
+    $files = [TwSaOffline.Fixture]::Files
+    [TwSaOffline.Fixture]::LoaderOffset = $offset
+    try {
+        $wrongOffset = $before.Clone()
+        [Text.Encoding]::ASCII.GetBytes('false"/>').CopyTo($wrongOffset,$offset + 1)
+        $unrelated = $after.Clone()
+        $unrelated[0] = $unrelated[0] -bxor 1
+        Assert-TransportFailure { $Port.Replace($loader,$before,$wrongOffset) } 'digest pair'
+        Assert-TransportFailure { $Port.Replace($loader,$before,$unrelated) } 'digest pair'
+        Assert-TransportFailure { $Port.Replace('carrier_policy.xml',$before,$after) } 'digest pair'
+        foreach ($scope in 'Refresh','Both') {
+            $apply = Get-TwPlan $Stock Apply $scope
+            $expected = if ($scope -eq 'Both') { $SaOnly.Clone() } else { $Stock.Clone() }
+            $expected[$loader] = $after
+            Assert-TwEqual $expected $apply.After -AllowMissing:($Stock.Count -lt $TwFiles.Count)
+            $restore = Get-TwPlan $apply.After Restore $scope
+            Assert-TwEqual $Stock $restore.After -AllowMissing:($Stock.Count -lt $TwFiles.Count)
+            $applyOrder = if ($scope -eq 'Both') { 'carrier_policy.xml,policies.xml' } else { $loader }
+            $restoreOrder = if ($scope -eq 'Both') { 'policies.xml,carrier_policy.xml' } else { $loader }
+            if (($apply.Changes.File -join ',') -cne $applyOrder -or ($restore.Changes.File -join ',') -cne $restoreOrder) {
+                throw "Unexpected $profile $scope order"
+            }
+            foreach ($plan in $apply,$restore) {
+                $prior = [TwSaOffline.Fixture]::Writes
+                foreach ($item in $plan.Changes) {
+                    $leaf = $item.File
+                    $Port.Replace($leaf,$files[$leaf],$plan.After[$leaf])
+                }
+                if ([TwSaOffline.Fixture]::Writes - $prior -ne $plan.Changes.Count) { throw "Incorrect $profile write count" }
+                if ($files.Count -ne $Stock.Count) { throw "Unexpected $profile file count" }
+                foreach ($leaf in $Stock.Keys) {
+                    if (![Linq.Enumerable]::SequenceEqual[byte]($plan.After[$leaf],$files[$leaf])) {
+                        throw "$profile $scope readback mismatch for $leaf"
+                    }
+                }
+            }
+        }
+        # 回應錯報偏移時，資料可能已經寫入。必須停止且不得重試。
+        [TwSaOffline.Fixture]::Fault = 'wrongOffset'
+        Assert-TransportFailure { $Port.Replace($loader,$before,$after) } 'ambiguous write' 1
+        if (![Linq.Enumerable]::SequenceEqual[byte]($after,$files[$loader])) { throw "Unexpected $profile data on ACK mismatch" }
+    } finally {
+        [TwSaOffline.Fixture]::Fault = ''
+        [TwSaOffline.Fixture]::LoaderOffset = 767
+        $files[$loader] = $before.Clone()
+    }
+}
+
+# 用各原廠樣本的已知長度獨立核對傳輸偏移，不從修改計畫取得預期位置。
+$name = 'carrier_policy.xml'
+$refreshCount = 0
+foreach ($directory in $BDirectory) {
+    $stockB = Read-TwFolder $directory -AllowMissing
+    $newB = (Get-TwPlan $stockB Apply SA).After
+    $before = $stockB[$name]
+    $after = $newB[$name]
+    [TwSaOffline.Fixture]::CarrierOffset = switch ($before.Length) {
+        3766 { 1457 }
+        3727 { 1453 }
+        3032 { 1300 }
+        default { throw 'Unknown B fixture' }
+    }
+    $files.Clear()
+    foreach ($leaf in $stockB.Keys) { $files[$leaf] = $stockB[$leaf].Clone() }
+    $prior = [TwSaOffline.Fixture]::Writes
+    $port = [TwSaOffline.PolicyPort]::new('offline',$true)
+    try {
+        foreach ($leaf in $names) {
+            if (!$stockB.ContainsKey($leaf)) { $port.AssertMissing($leaf) }
+        }
+        $bad = $after.Clone()
+        $bad[0] = $bad[0] -bxor 1
+        Assert-TransportFailure { $port.Replace($name,$before,$bad) } 'digest pair'
+        Assert-TransportFailure { $port.Replace('policies.xml',$before,$after) } 'digest pair'
+        $port.Replace($name,$before,$after)
+        if (![Linq.Enumerable]::SequenceEqual[byte]($after,$files[$name])) { throw 'B apply failed' }
+        $port.Replace($name,$after,$before)
+        if ([TwSaOffline.Fixture]::Writes - $prior -ne 2) { throw 'Expected one B apply and one B restore' }
+        foreach ($leaf in $stockB.Keys) {
+            if (![Linq.Enumerable]::SequenceEqual[byte]($stockB[$leaf],$files[$leaf])) { throw "B restore failed $leaf" }
+        }
+        Test-BLoader $port $stockB $newB
+        $refreshCount++
+    } finally { $port.Dispose() }
+}
+# 新組合增加一行註解，必須依 XML 位置重新求偏移，且只接受完整可反向重現的結果。
+function Test-XmlTransport([hashtable]$Source,[int]$SAOffset,[int]$RefreshOffset) {
+    $stock = @{}
+    $suffix = [Text.Encoding]::UTF8.GetBytes("<!-- 版本 -->`n")
+    foreach ($name in $TwTargets) {
+        $raw = $Source[$name]
+        $start = [Array]::IndexOf($raw,[byte]10) + 1
+        $stock[$name] = [byte[]]($raw[0..($start-1)] + $suffix + $raw[$start..($raw.Length-1)])
+    }
+    $apply = Get-TwPlan $stock Apply Both
+    if (!$apply.Structural -or $apply.Changes.Count -ne 2) { throw 'Expected a new XML combination' }
+    $restore = Get-TwPlan $apply.After Restore Both -OriginalFiles $stock
+    $files = [TwSaOffline.Fixture]::Files
+    $files.Clear()
+    foreach ($key in $stock.Keys) { $files[$key]=$stock[$key].Clone() }
+    [TwSaOffline.Fixture]::CarrierOffset = $SAOffset + $suffix.Length
+    [TwSaOffline.Fixture]::LoaderOffset = $RefreshOffset + $suffix.Length
+    $port = [TwSaOffline.PolicyPort]::new('offline',$true)
+    try {
+        foreach ($key in $stock.Keys) {
+            $bad = $apply.After[$key].Clone()
+            $bad[$bad.Length-1] = $bad[$bad.Length-1] -bxor 1
+            Assert-TransportFailure { $port.ReplaceXml($key,$stock[$key],$bad,$apply.Kind,$false) } 'Unexpected XML'
+            Assert-TransportFailure { $port.ReplaceXml($key,$stock[$key],$apply.After[$key],'C',$false) } 'Invalid policy branch'
+        }
+        foreach ($plan in $apply,$restore) {
+            foreach ($change in $plan.Changes) {
+                $key = $change.File
+                $port.ReplaceXml($key,$files[$key],$plan.After[$key],$apply.Kind,($plan -eq $restore))
+            }
+            foreach ($key in $stock.Keys) {
+                if (![Linq.Enumerable]::SequenceEqual[byte]($plan.After[$key],$files[$key])) { throw 'XML round trip mismatch' }
+            }
+        }
+    } finally {
+        $port.Dispose()
+        [TwSaOffline.Fixture]::LoaderOffset = 767
+    }
+}
+Test-XmlTransport $stockA 3015 767
+foreach ($directory in $BDirectory) {
+    $sourcePair = Read-TwFolder $directory -PairOnly
+    $saOffset = switch ($sourcePair['carrier_policy.xml'].Length) { 3766 {1457} 3727 {1453} 3032 {1300} }
+    $loaderOffset = switch ($sourcePair['policies.xml'].Length) { 1776 {782} 1887 {767} 1779 {784} 1685 {442} }
+    Test-XmlTransport $sourcePair $saOffset $loaderOffset
+}
 if ([TwSaOffline.Fixture]::Live -ne 0 -or [TwSaOffline.Fixture]::Opens -ne [TwSaOffline.Fixture]::Closes) {
     throw 'Mock connection or descriptor leaked'
 }
-'PASS offline transport: strict and optional reads, ENOENT handling, 2 apply/restore pairs, no retries or leaked handles.'
+"PASS offline transport: A apply/restore, legacy restore, $($BDirectory.Count) B round trips, $refreshCount B Refresh/Both fixtures, new XML pairs, strict absence checks, no retries or leaked handles."

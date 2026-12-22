@@ -1,10 +1,9 @@
 # 僅在連線模式載入。所有 ADB 呼叫都指定同一台裝置，序號不寫進備份。
 function Initialize-TwPort {
-    if (-not ('TwSa.PolicyPort' -as [type])) {
-        $refs = @('System.IO.Ports','System.Collections','System.Runtime','System.Diagnostics.Process',
-                  'System.ComponentModel.Primitives','System.Security.Cryptography','System.Threading')
-        Add-Type -LiteralPath (Join-Path $PSScriptRoot 'SamsungPolicyPort.cs') -ReferencedAssemblies $refs
+    if (!(Get-Command Initialize-TwPolicyTypes -CommandType Function -ErrorAction SilentlyContinue)) {
+        . (Join-Path $PSScriptRoot 'Policy.ps1')
     }
+    Initialize-TwPolicyTypes
     if ([TwSa.PolicyPort]::Crc([Text.Encoding]::ASCII.GetBytes('123456789')) -ne 0x906E -or
         [BitConverter]::ToString([TwSa.PolicyPort]::Frame([byte[]]@(0))) -cne '00-78-F0-7E') {
         throw 'DIAG CRC / HDLC 自我檢查失敗。'
@@ -168,14 +167,18 @@ function Get-TwDisabledSlotProof($Device,[string]$Boot) {
     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
 }
 
+# AP、CP 只用來核對同一次操作，支援範圍由手機讀回的兩份 XML 決定。
 function Assert-TwWriteState($State,$Original,[ValidateSet('Apply','Restore')][string]$Action) {
-    $ultra = $State.Model -ceq 'SM-S9180' -and $State.AP -ceq 'S9180ZHS6EZA1' -and $State.CP -ceq 'S9180ZCS6EZA1'
-    $plus  = $State.Model -ceq 'SM-S9160' -and $State.AP -ceq 'S9160ZHS6EZA1' -and $State.CP -ceq 'S9160ZCS6EZA1'
-    if (-not ($ultra -or $plus) -or $State.Model -cne $Original.Model -or $State.CSC -cne 'BRI' -or
-        $State.Android -ne '16' -or $State.OneUI -ne '80000' -or
+    foreach ($field in 'Model','AP','CP','Android','OneUI') {
+        if ([string]::IsNullOrWhiteSpace($State.$field) -or $State.$field -in 'unknown','n/a' -or
+            $State.$field -match '[,|\r\n]' -or $State.$field -cne $Original.$field) {
+            throw "裝置或韌體資料不完整或已變動，未符合寫入條件 ($field)。"
+        }
+    }
+    if (!(Test-TwQualcommPhone $State) -or $State.CSC -cne 'BRI' -or
         $State.Knox -ne '0' -or $State.Locked -ne '1' -or $State.Verified -cne 'green' -or
         $State.UID -ne '2000' -or ($State.USB -split ',') -notcontains 'diag') {
-        throw '裝置、韌體或開機狀態未符合台版 SM-S9180 或 SM-S9160 寫入條件。'
+        throw '裝置、韌體或開機狀態未符合台版機型寫入條件。'
     }
     if ($State.Boot -notmatch '^[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}$' -or
         $State.Boot -cne $Original.Boot -or $State.SIM -cne $Original.SIM -or
@@ -183,10 +186,11 @@ function Assert-TwWriteState($State,$Original,[ValidateSet('Apply','Restore')][s
         throw '開機或 SIM 狀態已變動，請重新檢查。'
     }
     if ($Action -eq 'Restore') { return }
-    $disabled = $plus -and $State.SIM -ceq 'LOADED,UNKNOWN' -and
+    $disabled = $State.Model -ceq 'SM-S9160' -and $State.SIM -ceq 'LOADED,UNKNOWN' -and
         $State.PSObject.Properties['DisabledSlotProof'] -and $Original.PSObject.Properties['DisabledSlotProof'] -and
         $State.DisabledSlotProof -cmatch '^[0-9A-F]{64}$' -and $State.DisabledSlotProof -ceq $Original.DisabledSlotProof
-    if (($State.SIM -cne 'LOADED,ABSENT' -and -not $disabled) -or
+    $single = if ($State.Model -ceq 'SM-F7110') { 'LOADED' } else { 'LOADED,ABSENT' }
+    if (($State.SIM -cne $single -and -not $disabled) -or
         $State.SimOperator -notmatch '^46692,?$' -or $State.Operator -notmatch '^46692,?$') {
         throw '套用需中華電信 46692 單卡，SIM 1 本地註冊，SIM 2 無卡或 S23+ 已確認停用。'
     }
@@ -196,10 +200,25 @@ function Open-TwPort([string]$Name,[bool]$Writable) {
     [TwSa.PolicyPort]::new($Name,$Writable)
 }
 
-function Read-TwSnapshot($Connection,[switch]$AllowMissing) {
+# 預覽碼只綁定本次開機、裝置、兩檔內容與實際操作，不保存原始識別資訊。
+function Get-TwPreviewId($Device,$State,$Before,$Plan,[string]$Action,[string]$Scope) {
+    $parts = @(
+        'Pair-1', $Device.Serial, $State.Boot, $State.Model, $State.AP, $State.CP,
+        $State.Android, $State.OneUI, $State.CSC, $State.SIM, $State.SimOperator,
+        $State.DisabledSlotProof, $Plan.Kind, $Action.ToLowerInvariant(), $Scope.ToLowerInvariant()
+        foreach ($name in $TwTargets) {
+            Get-TwHash $Before[$name]
+            Get-TwHash $Plan.After[$name]
+        }
+    )
+    (Get-TwHash ([Text.Encoding]::UTF8.GetBytes(($parts -join [char]0)))).Substring(0,16)
+}
+
+function Read-TwSnapshot($Connection,[switch]$AllowMissing,[switch]$PairOnly) {
     $data = @{}
-    foreach ($name in $TwFiles) {
-        if ($AllowMissing) {
+    $names = if ($PairOnly) { $TwTargets } else { $TwFiles }
+    foreach ($name in $names) {
+        if ($AllowMissing -and !$PairOnly) {
             $bytes = $Connection.ReadOptional($name)
             if ($null -eq $bytes) { continue }
         } else { $bytes = $Connection.Read($name) }
@@ -209,14 +228,22 @@ function Read-TwSnapshot($Connection,[switch]$AllowMissing) {
     return $data
 }
 
-function Get-TwSnapshot([string]$Name,[switch]$AllowMissing) {
+function Get-TwSnapshot([string]$Name,[switch]$AllowMissing,[switch]$PairOnly) {
     $connection = Open-TwPort $Name $false
-    try { Read-TwSnapshot $connection -AllowMissing:$AllowMissing }
+    try { Read-TwSnapshot $connection -AllowMissing:$AllowMissing -PairOnly:$PairOnly }
     finally { $connection.Dispose() }
 }
 
 function Invoke-TwChanges($Device,$State,[string]$Name,[hashtable]$Before,$Plan,[string]$Action,[string]$Run) {
     # 確認提示之後重新配對，拒絕連線中途換機。每個寫入目標重開一次連線。
+    if ($Before.Count -ne 2 -or $Plan.After.Count -ne 2) { throw '實機寫入只接受兩份目標檔。' }
+    foreach ($pair in $Before,$Plan.After) {
+        $route = Get-TwPolicyRoute $pair
+        if ($route.Kind -cne $Plan.Kind -or $route.Kind -cnotin 'A','B' -or
+            !$pair.ContainsKey('policies.xml') -or (!$Plan.Structural -and (Get-TwProfileName $pair) -cne $Plan.Profile)) {
+            throw '寫入前後政策組合不符。'
+        }
+    }
     $expected = $Before.Clone()
     $journal = Join-Path $Run 'events.log'
     foreach ($item in $Plan.Changes) {
@@ -227,21 +254,25 @@ function Invoke-TwChanges($Device,$State,[string]$Name,[hashtable]$Before,$Plan,
         }
         $conn = Open-TwPort $Name $true
         try {
-            Assert-TwEqual $expected (Read-TwSnapshot $conn)
+            Assert-TwEqual $expected (Read-TwSnapshot $conn -PairOnly) -AllowMissing
             $file = $item.File
             Add-Content -LiteralPath $journal -Value "$(Get-Date -Format o) START $file $($item.From) -> $($item.To)"
-            $conn.Replace($file,$expected[$file],$Plan.After[$file])
+            if ($Plan.Structural) {
+                $conn.ReplaceXml($file,$expected[$file],$Plan.After[$file],$Plan.Kind,($Action -eq 'Restore'))
+            } else {
+                $conn.Replace($file,$expected[$file],$Plan.After[$file])
+            }
             $expected[$file] = $Plan.After[$file]
-            Assert-TwEqual $expected (Read-TwSnapshot $conn)
+            Assert-TwEqual $expected (Read-TwSnapshot $conn -PairOnly) -AllowMissing
             Add-Content -LiteralPath $journal -Value "$(Get-Date -Format o) VERIFIED $file"
         } finally { $conn.Dispose() }
     }
     $final = Get-TwDeviceState $Device -ForApply:($Action -eq 'Apply')
     Assert-TwWriteState $final $State $Action
     if ((Resolve-TwPort $Device.Serial $Name) -ne $Name) { throw '診斷埠已變動。' }
-    $readback = Get-TwSnapshot $Name
-    Save-TwFolder (Join-Path $Run 'after') $readback
-    Assert-TwEqual $Plan.After $readback
+    $readback = Get-TwSnapshot $Name -PairOnly
+    Assert-TwEqual $Plan.After $readback -AllowMissing
+    Save-TwFolder (Join-Path $Run 'after') $readback -PairOnly
     Add-Content -LiteralPath $journal -Value "$(Get-Date -Format o) ALL VERIFIED"
     return $final
 }
