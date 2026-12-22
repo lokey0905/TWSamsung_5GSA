@@ -3,4 +3,5 @@
 /outputs/
 /backups/
 /dist/
+/platform-tools/
 *.log

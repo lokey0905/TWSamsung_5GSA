@@ -11,7 +11,7 @@ $entry = Join-Path $root 'TWSamsung_5GSA.ps1'
 $backup = Join-Path $root 'backups'
 $null = New-Item -ItemType Directory -Path $src
 Copy-Item -LiteralPath (Join-Path $base 'TWSamsung_5GSA.ps1') -Destination $entry
-foreach ($file in 'Policy.ps1','PolicyRoutes.ps1','PolicyXml.cs','SamsungPolicyPort.cs','Device.ps1') {
+foreach ($file in 'Policy.ps1','PolicyRoutes.ps1','PolicyXml.cs','SamsungPolicyPort.cs','Adb.ps1','Device.ps1') {
     Copy-Item -LiteralPath (Join-Path $base "src/$file") -Destination $src
 }
 $mock = @'

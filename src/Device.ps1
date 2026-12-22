@@ -10,8 +10,10 @@ function Initialize-TwPort {
     }
 }
 
+. (Join-Path $PSScriptRoot 'Adb.ps1')
+
 function Resolve-TwAdb([string]$Adb,[string]$Serial) {
-    $exe = (Get-Command -Name $Adb -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    $exe = Find-TwAdb $Adb
     $lines = @(& $exe devices)
     if ($LASTEXITCODE -ne 0) { throw 'adb devices 失敗。' }
     $ids = @(foreach ($line in $lines) {
@@ -23,18 +25,20 @@ function Resolve-TwAdb([string]$Adb,[string]$Serial) {
 }
 
 function Resolve-TwPort([string]$Serial,[string]$Port) {
+    # Get-PnpDeviceProperty 只讀取，但支援 ShouldProcess。避免主腳本的 -WhatIf 讓查詢傳回空值。
+    $query = @{ WhatIf=$false; Confirm=$false }
     $ports = @(Get-PnpDevice -PresentOnly -Class Ports | Where-Object {
         $_.Status -eq 'OK' -and $_.FriendlyName -match 'SAMSUNG'
     })
     $matching = @(foreach ($dev in $ports) {
         $number = [regex]::Match($dev.FriendlyName,'(?i)\bCOM[0-9]+\b').Value.ToUpperInvariant()
         if (-not $number -or ($Port -and $number -ne $Port)) { continue }
-        $hw = (Get-PnpDeviceProperty -InstanceId $dev.InstanceId -KeyName DEVPKEY_Device_HardwareIds).Data
+        $hw = (Get-PnpDeviceProperty -InstanceId $dev.InstanceId -KeyName DEVPKEY_Device_HardwareIds @query).Data
         if (($hw -join ' ') -notmatch 'DiagSerd' -or
             ($dev.InstanceId+' '+($hw -join ' ')) -notmatch 'MI_02\b') { continue }
         $id = $dev.InstanceId
         for ($i=0; $i -lt 5; $i++) {
-            $parent = Get-PnpDeviceProperty -InstanceId $id -KeyName DEVPKEY_Device_Parent -ErrorAction SilentlyContinue
+            $parent = Get-PnpDeviceProperty -InstanceId $id -KeyName DEVPKEY_Device_Parent -ErrorAction SilentlyContinue @query
             if (-not $parent -or -not $parent.Data) { break }
             $id = $parent.Data
             if ($id -match '^USB\\' -and ($id -split '\\')[-1] -eq $Serial) {

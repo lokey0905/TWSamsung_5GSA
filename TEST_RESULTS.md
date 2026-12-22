@@ -113,7 +113,7 @@
 
 ## S23 Ultra 兩輪測試
 
-台版 `SM-S9180`，基頻 `S9180ZCS6EZA1`。實機寫入使用先前的單次測試程式，未使用 Root。先前版本的 `Backup` 已在 S23 Ultra 和 S23+ 實測，`Apply` 和 `Restore` 僅做過離線與模擬測試。S23 Ultra 的 SA 與換卡刷新欄位分別在 `carrier_policy.xml` 第 95 行與 `policies.xml` 第 16 行，詳見 [A、B 類修改欄位對照](README.md#政策分類)。
+台版 `SM-S9180`，基頻 `S9180ZCS6EZA1`。實機寫入使用先前的單次測試程式，未使用 Root。先前版本的 `Backup` 已在 S23 Ultra 和 S23+ 實測，`Apply` 和 `Restore` 僅做過離線與模擬測試。S23 Ultra 的 SA 與換卡刷新欄位分別在 `carrier_policy.xml` 第 95 行與 `policies.xml` 第 16 行，詳見 [A、B 類修改欄位對照](README.md#政策說明)。
 
 | 階段 | SA 頻段 `base` | 換卡刷新 | 讀回與網路結果 |
 |---|---|---|---|
@@ -211,7 +211,7 @@
 | 10:50:57、10:51:16 | 確認 SIM 1 為中華電信 `46692`，第二槽無卡。又兩次讀回相同的六份政策。10:50:57 至 10:51:07 連續 5 次為 `PS/WWAN HOME / NR`，主通道均為 NR。接著 3 次無法判讀。 |
 | 10:53 | 整合後的主腳本在實機執行 `Restore -Scope Refresh -WhatIf`，預覽只列出 `policies.xml` 的 `false` → `true`。接著執行 `Check`，辨識為 `S21FE`，兩個檔案均為 `Trial`，SIM 1 再次為 `HOME / NR`。未實際還原。 |
 
-首次接入 SA 時換卡刷新仍為 `true`。這次確認關閉刷新後重插 SIM 仍保留修改，無法據此判定關閉刷新是必要條件，也未驗證換成另一張卡或更新韌體的結果。[主腳本操作說明](README.md#套用與還原)
+首次接入 SA 時換卡刷新仍為 `true`。這次確認關閉刷新後重插 SIM 仍保留修改，無法據此判定關閉刷新是必要條件，也未驗證換成另一張卡或更新韌體的結果。[主腳本操作說明](README.md#啟用與還原)
 
 ### S21 FE 離線可行性
 

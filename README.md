@@ -1,17 +1,29 @@
 # TWSamsung_5GSA
 
-在台版 Samsung Galaxy 上，**免 Root、免解鎖 Bootloader，啟用受限制的 5G SA（獨立組網）**。預設唯讀，可先檢查網路註冊與基頻政策。
+讓台版 Samsung Galaxy 連上中華電信 **5G SA（獨立組網）** 的 Windows 工具。免 Root，也不必解鎖 Bootloader。
 
-[支援機型](#支援機型) · [政策分類](#政策分類) · [檢查與備份](#檢查與備份) · [套用與還原](#套用與還原) · [實測紀錄](TEST_RESULTS.md)
+[摘要](#摘要) · [支援機型](#支援機型) · [政策說明](#政策說明) · [檢查與備份](#檢查與備份) · [啟用與還原](#啟用與還原) · [進階用法](#進階用法) · [常見問題](#常見問題) · [實測紀錄](TEST_RESULTS.md)
 
-截至 2026-12-22，已有 **7 款機型**使用中華電信（`46692`）[新版 SUCI 卡](https://www.cht.com.tw/home/consumer/mobservice/basic/950) 接入 SA。S21 Ultra、S21+、S21、[S20 FE](TEST_RESULTS.md#s20-fe-5g-原廠-sa-註冊與數據回落) 使用原廠政策。S23 Ultra、S23+ 以舊版工具修改 A 類台灣清單，兩款均選用 `SA mode`。[S21 FE](TEST_RESULTS.md#s21-fe-首次確認-5g-sa) 首次接入時只改 B 類 SA 清單，後來關閉換卡刷新，[重插 SIM 後兩項修改均保留並再次接入 SA](TEST_RESULTS.md#s21-fe-換卡刷新與重插-sim)。
+## 摘要
+
+部分台版 Galaxy 的硬體支援 5G SA，但原廠基頻政策不允許在台灣使用。本工具會檢查手機上的政策檔，判斷是否受限，並可啟用或還原。
+
+- **操作方式**　雙擊 `Start.cmd`，輸入數字選擇功能。缺少必要軟體時，經同意後自動安裝。
+- **預設安全**　檢查與備份只讀取手機。啟用和還原都會先預覽，確認後才寫入。
+- **實測成果**　截至 2026-12-22，7 款機型曾以中華電信（`46692`）[新版 SUCI 卡](https://www.cht.com.tw/home/consumer/mobservice/basic/950)接入 SA。
+
+| 接入 SA 時的政策 | 機型 |
+|---|---|
+| 原廠政策，未修改 | S21 Ultra、S21+、S21、S20 FE |
+| 修改 A 類政策 | S23 Ultra、S23+ |
+| 修改 B 類政策 | S21 FE |
 
 > [!WARNING]
-> **B 類的 `Apply` 現在也會預設關閉換卡刷新。** 若要保留原本的刷新設定，請指定 `-Scope SA`。B 類共用 SA 清單也會影響部分海外漫遊。
+> 上述修改使用舊版或專用工具完成。**目前版本的啟用與還原只通過離線及模擬測試，尚未在實機完整驗證。** 修改基頻政策可能中斷行動網路，請自行評估風險。
 
 ## 支援機型
 
-下表記錄台版 Galaxy（CSC `BRI`）的測試版本。腳本依手機上的兩份 XML 判斷，機型和 AP 供查閱。硬體欄連到晶片規格，A、B 類的差異見[政策分類](#政策分類)。註冊結果見[各機型實測](TEST_RESULTS.md#各機型實測結果)。
+下表為台版（CSC `BRI`）的測試版本。工具依手機上的政策檔判斷，不限於表中的韌體。
 
 | 機型 | 型號 | Android / One UI | AP | 硬體支援 SA | 原廠政策允許在台連接 SA | 腳本可修改 SA | 成功接入 5G SA |
 |---|---|---|---|:---:|:---:|:---:|:---:|
@@ -28,101 +40,168 @@
 | [A42 5G](TEST_RESULTS.md#a-系列唯讀檢查) | `SM-A426B` | 12 / 4.1 | `A426BXXU3DVG3` | [✅ 是](https://www.qualcomm.com/news/releases/2020/09/qualcomm-adds-new-5g-mobile-platform-snapdragon-7-series) | ✅ 是 | - | 🟡 未觀察到 |
 | [A32 5G](TEST_RESULTS.md#a-系列唯讀檢查) | `SM-A326BR` | 13 / 5.1 | `A326BRZHSECYB1` | [✅ 是](https://www.mediatek.com/zh-tw/press-room/mediatek-announces-dimensity-720-its-newest-5g-chip-for-premium-5g-experiences-on-mid-tier-smartphones) | ❓ 待確認 | ❌ 否 | 🟡 未觀察到 |
 
-- **原廠政策**　✅ 允許（C 類，`-` 表示無需修改）　❌ 限制（A 或 B 類）　❓ 待確認（A32 為聯發科機型，本工具不適用）。
-- **接入紀錄**　✅ 曾確認 SA　🟡 插卡取樣只見 LTE 或 NSA　⏳ 尚無插卡取樣。S23 FE 的政策樣本來自無卡狀態，插卡後須重新核對。
-- **S20 FE 5G**　原廠政策下曾多次註冊 SA，開啟和關閉行動數據時都曾回落 LTE。此機以 `MI_03` 唯讀檢查，現有主腳本只配對 `MI_02`，詳見[實測紀錄](TEST_RESULTS.md#s20-fe-5g-原廠-sa-註冊與數據回落)。
+- **原廠政策**　✅ 允許，不必修改　❌ 受限，可用本工具修改　❓ 待確認
+- **成功接入**　✅ 曾確認 SA　🟡 插卡後只見 LTE 或 NSA　⏳ 尚未插卡測試
+- **離線驗證**　只用備份檔測試過，還沒有在實機修改。S23 FE 的樣本取自無卡狀態，插卡後須重新檢查。
+- **S20 FE**　診斷介面為 `MI_03`，本工具只支援 `MI_02`，因此無法讀取政策檔。這款手機不必修改。
+- **A32 5G**　聯發科機型，不適用本工具。
 
-## 政策分類
+其他 Samsung 高通機型也可以嘗試檢查與備份。各機型的測試條件見[實測紀錄](TEST_RESULTS.md#各機型實測結果)。
 
-腳本從 `carrier_policy.xml` 依條件順序判斷中華電信 SIM 在台灣（MCC `466`）適用的分支，再核對 `policies.xml` 中載入該檔的項目。A、B 類各改一份 SA 清單。C 類在台已允許 SA，維持原廠。
+## 政策說明
 
-### A、B 類修改欄位對照
+工具讀取 `carrier_policy.xml`，找出中華電信 SIM 在台灣（MCC `466`）適用的規則，再依結果分類。
 
-| 項目 | A 類 · 台灣專用 | B 類 · 跨區共用 |
-|---|---|---|
-| 適用機型 | S23 Ultra、S23+ | S23 FE、S21 FE、Z Flip3、A52 5G |
-| `carrier_policy.xml` 目標清單 | `rf_bands_tw_no_SA` | `rf_bands_no_SA_roam` |
-| `nr5g_sa_bands` 的 `base` | `none` → `hardware` | `none` → `hardware` |
-| `policies.xml` 的 `refresh_on_sim_change` | `true` → `false` | `true` → `false` |
-| SA 清單的影響範圍 | 所在地為台灣，可能包含在台漫遊的外國卡 | 所有使用共用清單的地區，包含部分海外漫遊 |
+| 分類 | 台灣適用的規則 | 機型 | 處理方式 |
+|---|---|---|---|
+| **A 類** | 台灣專用清單，SA 關閉 | S23 Ultra、S23+ | 可修改，影響範圍限於台灣 |
+| **B 類** | 多地區共用清單，SA 關閉 | S23 FE、S21 FE、Z Flip3、A52 5G | 可修改，但會影響部分海外漫遊 |
+| **C 類** | 已允許 SA | S21 Ultra、S21+、S21、S20 FE、A42 5G | 維持原廠，不必修改 |
 
-A、B 類預設都會處理上表兩項。換卡刷新只修改載入 `carrier_policy.xml` 的項目，關閉後可能影響其他 SIM 或漫遊。[換卡或更新仍可能覆寫政策](TEST_RESULTS.md#換卡覆寫與-sa-註冊)。
+### 修改內容
 
-B 類四款都通過[離線及模擬傳輸測試](TEST_RESULTS.md#主腳本整合後的離線驗證)。A52 5G 的 Android 13 和 14 共用同一組目標檔，均可進入實機寫入流程。其中僅 S21 FE 已用專用工具在實機寫入兩項設定，並以主腳本檢查及預覽還原。
+A、B 類都會修改兩個項目，也可以只處理其中一項。
+
+| 項目 | 檔案與欄位 | 原廠 | 啟用後 | 作用 |
+|---|---|---|---|---|
+| **5G SA** | `carrier_policy.xml` 中 `nr5g_sa_bands` 的 `base` 屬性 | `none` | `hardware` | 允許使用硬體支援的 SA 頻段 |
+| **換卡刷新** | `policies.xml` 中載入 `carrier_policy.xml` 的 `refresh_on_sim_change` 屬性 | `true` | `false` | 設定換卡時不重新載入電信商政策 |
+
+A 類修改 `rf_bands_tw_no_SA`，B 類修改 `rf_bands_no_SA_roam`。修改前後的檔案長度相同，其他內容不變。
+
+### 影響範圍
+
+- **A 類**　所在地為台灣時生效，可能包含在台漫遊的外國 SIM。
+- **B 類**　所有使用共用清單的地區都會受影響，包含部分海外漫遊。
+- **換卡刷新**　套用於整份電信商政策，可能影響其他 SIM 與漫遊。只想啟用 SA 時，可選擇「只處理 5G SA」。
+- **政策覆寫**　更換 SIM 或更新韌體後，修改仍可能被覆寫，詳見[換卡測試](TEST_RESULTS.md#換卡覆寫與-sa-註冊)。
 
 ## 檢查與備份
 
-1. 在 Windows 安裝 PowerShell 7.4 以上、Android Platform Tools 和 Samsung USB 驅動。手機開啟並授權 USB 偵錯。
-2. 在專案資料夾開啟 PowerShell 7，保留同層的 `src/`。只查註冊時，直接執行第一行即可。
-3. 要讀取或備份基頻政策，請在手機撥號輸入 `*#0808#`，選擇 `DM + MODEM + ADB`，確認 Windows 出現 Samsung DiagSerd `MI_02` 診斷埠。
+### 事前準備
 
-```powershell
-.\TWSamsung_5GSA.ps1                 # 唯讀檢查
-.\TWSamsung_5GSA.ps1 -Action Backup  # 將可讀的政策存到 backups/
-```
+1. 下載整個專案並解壓縮，保留所有檔案。
+2. 在電腦安裝 [Samsung USB 驅動](https://developer.samsung.com/android-usb-driver)。
+3. 在手機開啟 USB 偵錯，接上電腦後按「允許」。
+4. 在手機撥號畫面輸入 `*#0808#`，選擇 `DM + MODEM + ADB`。只查網路註冊時可略過，但無法讀取政策檔。
 
-其他 Samsung 高通機型也可嘗試檢查與備份。多台手機請用 `-Serial` 指定。若無卡時找不到 `carrier_policy.xml`，請插卡後重查。
+### 操作選單
+
+雙擊 `Start.cmd`。第一次使用時，若缺少 PowerShell 7.4 以上或 adb，輸入 `Y` 即可透過 winget 從官方來源安裝。
+
+| 選項 | 功能 | 寫入手機 |
+|:---:|---|:---:|
+| `1` | 檢查網路註冊與政策 | 否 |
+| `2` | 備份政策檔到 `backups` 資料夾 | 否 |
+| `3` | 啟用 5G SA | 確認後寫入 |
+| `4` | 還原原廠設定 | 確認後寫入 |
+| `5` | 用備份檔離線預覽，不連接手機 | 否 |
+
+同時連接多台手機時，選單會先詢問要操作哪一台。
 
 ### 如何確認真的連上 SA
 
-預設且正在使用的數據卡顯示 **`PS/WWAN HOME / NR` 或 `PS/WWAN ROAMING / NR`**，才代表已註冊 SA。5G 圖示、`NR_NSA` 或政策檔顯示 `Trial` 都不足以確認。若只連上 LTE 或 NSA，仍需確認門號已開通 SA、電信商支援及[當地涵蓋](TEST_RESULTS.md#後續驗證方式)。
+執行選項 `1`，查看 `SIM` 開頭的註冊結果。
 
-## 套用與還原
-
-- **裝置條件**　台版 Samsung Qualcomm 手機、一般 ADB Shell、Knox 回報 0、Bootloader 已鎖定、Verified Boot 為 `green`，且未通話。[機型、AP 與 CP](src/Device.ps1) 須在同次操作中保持一致。
-- **套用**　SIM 1 與目前網路均為中華電信 `46692`，SIM 2 無卡。S23+ 可接受經核對已停用的第二槽。還原不要求網路註冊。
-- **檔案核對**　實機只備份、核對及修補 [兩份目標檔](src/Policy.ps1)。每次寫入前後都比對兩檔，最後重新連線讀回。`Check` 與 `Backup` 仍查六個路徑。
-
-> [!CAUTION]
-> 修改基頻 EFS 可能中斷行動通訊。寫入期間請勿拔線、換卡或關機。`backups/` 只備份政策檔，無法還原完整 EFS 或個人資料。
-
-請先加上 `-WhatIf` 預覽。[新 XML 組合](#新-xml-組合) 另需預覽碼和互動確認。**省略 `-Scope` 等同 `-Scope Both`**。套用時先啟用 SA，再關閉換卡刷新。還原時先恢復刷新，再還原 SA。
-
-| 操作 | PowerShell 指令 |
+| 顯示內容 | 判讀 |
 |---|---|
-| 預覽套用兩項 | `.\TWSamsung_5GSA.ps1 -Action Apply -WhatIf` |
-| 套用兩項 | `.\TWSamsung_5GSA.ps1 -Action Apply` |
-| 預覽還原兩項 | `.\TWSamsung_5GSA.ps1 -Action Restore -WhatIf` |
-| 還原兩項 | `.\TWSamsung_5GSA.ps1 -Action Restore` |
-| 只啟用 SA | `.\TWSamsung_5GSA.ps1 -Action Apply -Scope SA` |
-| 只還原 SA | `.\TWSamsung_5GSA.ps1 -Action Restore -Scope SA` |
-| 關閉換卡刷新，保留 SA | `.\TWSamsung_5GSA.ps1 -Action Apply -Scope Refresh` |
-| 恢復換卡刷新，保留 SA | `.\TWSamsung_5GSA.ps1 -Action Restore -Scope Refresh` |
+| `PS/WWAN HOME / NR` 或 `ROAMING / NR` | **已註冊 5G SA** |
+| `PS/WWAN HOME / LTE` | 目前使用 LTE 或 NSA |
 
-已符合目標的項目會略過。若先前只啟用 SA，執行 `Apply` 只會關閉換卡刷新。舊版已啟用 SA 的 S23 Ultra 和 S23+ 也無需重寫 SA，仍可還原。
+手機的 5G 圖示、`NR_NSA`，以及政策狀態 `Trial` 或 `hardware`，都不能證明已連上 SA。
 
-腳本不切換開發人員選項的 `SA mode`。完成後重新執行唯讀檢查，確認[實際註冊](#如何確認真的連上-sa)。
+## 啟用與還原
 
-**若操作中斷**，請保留 `backups/` 內的當次備份，重新執行唯讀檢查。遇到不符預期的內容或缺少目標檔時，請勿直接重試或用其他韌體檔案覆蓋。
+### 使用條件
+
+| 項目 | 條件 |
+|---|---|
+| 手機 | 台版 Samsung 高通機型，屬於 A 或 B 類 |
+| 系統狀態 | 未 Root、Bootloader 已鎖定、Knox 為 0、Verified Boot 為 `green` |
+| SIM（僅啟用時） | SIM 1 為中華電信並已連上中華電信網路，SIM 2 無卡。S23+ 可接受已停用的第二槽 |
+| 操作期間 | 未通話，不拔線、不換卡、不關機 |
+
+不符合條件時，工具會停止並說明原因。
+
+### 啟用步驟
+
+1. 選擇 `3`，再選擇要處理的項目。一般選「兩項都處理」。
+2. 核對預覽內容。若顯示「指定項目已符合目標狀態」，輸入 `N` 結束即可。
+3. 輸入 `Y` 繼續。若預覽顯示 16 碼預覽碼，請照畫面輸入，再完成最後確認。
+4. 出現「檔案已驗證」才代表寫入完成。
+5. 在手機的「開發人員選項 → 5G network mode」選擇 `SA mode`。
+6. 等待幾分鐘，執行選項 `1` 確認註冊結果。
+
+工具會在寫入前自動備份到 `backups`，**請保留其中的 `before` 資料夾**。這份備份只包含政策檔，無法還原完整 EFS 或個人資料。
+
+### 還原步驟
+
+選擇 `4`，後續流程與啟用相同。啟用時若用過預覽碼，請選擇「有，選擇啟用前的備份」，並指定當時的 `before` 資料夾。還原不要求網路註冊。
+
+### 操作中斷
+
+保留 `backups`，重新接上手機並執行選項 `1`。確認目前狀態前，請勿重試，也不要用其他韌體的檔案覆蓋。
+
+## 進階用法
+
+`Start.cmd` 也能直接接受參數，不經過選單。在專案資料夾開啟 PowerShell，即可執行下列指令。
+
+| 操作 | 指令 |
+|---|---|
+| 檢查 | `.\Start.cmd -Action Check` |
+| 備份 | `.\Start.cmd -Action Backup` |
+| 預覽啟用 | `.\Start.cmd -Action Apply -WhatIf` |
+| 啟用 | `.\Start.cmd -Action Apply` |
+| 預覽還原 | `.\Start.cmd -Action Restore -WhatIf` |
+| 還原 | `.\Start.cmd -Action Restore` |
+
+| 參數 | 用途 |
+|---|---|
+| `-Scope SA` | 只處理 5G SA |
+| `-Scope Refresh` | 只處理換卡刷新 |
+| `-Serial 序號` | 指定手機 |
+| `-Adb 路徑` | 指定 adb 程式 |
+
+省略 `-Scope` 時處理兩項。已在 PowerShell 7 中時，也可以直接執行 `.\TWSamsung_5GSA.ps1`，參數相同。
 
 ### 新 XML 組合
 
-已驗證的兩檔組合會沿用原本的修補位置。若檔案內容不同，腳本會依台灣分支找到唯一的 SA 節點和換卡刷新欄位，利用相鄰空白等長修補。無法判讀分支、節點重複、非 UTF-8 或空白不足時停止。
+政策檔與已驗證版本不同時，工具會依 XML 結構尋找修改位置。遇到無法判讀的分支、重複節點、非 UTF-8 編碼或空間不足時會停止。
 
-新組合寫入手機前，先執行上表的 `-WhatIf` 預覽，核對分支、欄位、偏移和檔案雜湊。保留相同參數，把 `-WhatIf` 換成 `-PreviewId` 和畫面上的 16 碼，再依提示確認。若裝置、開機階段、操作範圍或檔案已變動，請重新預覽。
+這類手機必須先預覽取得 16 碼預覽碼，再用相同參數執行。手機重新開機、政策檔變動或參數不同時，預覽碼會失效。
 
 ```powershell
-# 套用預覽完成後，輸入該次預覽碼
-$code = Read-Host '套用預覽碼'
-.\TWSamsung_5GSA.ps1 -Action Apply -PreviewId $code
+# 啟用
+.\Start.cmd -Action Apply -WhatIf
+.\Start.cmd -Action Apply -PreviewId 預覽碼
 
-# 日後還原時，填入該次套用前的 before 資料夾路徑，另取還原預覽碼
-$before = Read-Host '原始備份資料夾'
-.\TWSamsung_5GSA.ps1 -Action Restore -OriginalDirectory $before -WhatIf
-$code = Read-Host '還原預覽碼'
-.\TWSamsung_5GSA.ps1 -Action Restore -OriginalDirectory $before -PreviewId $code
+# 還原，須指定啟用前的 before 資料夾
+.\Start.cmd -Action Restore -OriginalDirectory 備份路徑 -WhatIf
+.\Start.cmd -Action Restore -OriginalDirectory 備份路徑 -PreviewId 預覽碼
 ```
-
-**請保留套用前的 `before/`。** 還原新組合時，兩份檔案都須與原始備份相同，或可由該備份修補後逐位元組重現。原本已開放的設定會保留。
 
 ### 離線預覽
 
-將 `.\sample` 換成備份資料夾。以下指令不連接手機，也不更動來源檔。
+以下指令只讀取備份資料夾，不連接手機，也不修改來源檔。
 
 ```powershell
-.\TWSamsung_5GSA.ps1 -InputDirectory .\sample -Action Apply -WhatIf
-.\TWSamsung_5GSA.ps1 -InputDirectory .\sample -Action SimulateB  # 僅 B 類，模擬九種情境
+.\Start.cmd -InputDirectory 備份路徑 -Action Apply -WhatIf
+.\Start.cmd -InputDirectory 備份路徑 -Action SimulateB   # 僅限 B 類，模擬九種地區與 SIM 組合
 ```
+
+### 安全檢查
+
+寫入前會核對裝置、韌體、開機狀態、SIM 與通話狀態，並比對兩份目標檔。每次寫入後立即讀回，最後重新連線逐位元組比對。實機寫入只涉及 `carrier_policy.xml` 與 `policies.xml`。
+
+## 常見問題
+
+| 狀況 | 處理方式 |
+|---|---|
+| 已啟用，仍未連上 SA | 確認已選 `SA mode`、門號已開通 SA，且[所在地有訊號](TEST_RESULTS.md#後續驗證方式)。剛開機或插卡後請稍候再查 |
+| 要求確認 USB 偵錯授權 | 解鎖手機並按「允許」，確認 USB 線支援資料傳輸 |
+| 未讀取 EFS，或無法配對診斷埠 | 重新選擇 `DM + MODEM + ADB`，確認已安裝 Samsung USB 驅動 |
+| 找不到 `carrier_policy.xml` | 插入 SIM 後重新檢查 |
+| 電腦沒有 winget | 依畫面上的網址安裝。也可將 `platform-tools` 資料夾放進專案 |
 
 ## 參考來源
 

@@ -238,3 +238,22 @@ foreach ($name in 'carrier_policy.xml','policies.xml') {
 }
 Assert-True ($mock.Closed -eq 6) 'pair snapshot connections disposed'
 Write-Host 'PASS optional, strict and target-only snapshots with error propagation'
+
+# Get-PnpDeviceProperty 支援 ShouldProcess。-WhatIf 預覽時仍須實際查詢，才能配對診斷埠。
+function Get-PnpDevice {
+    param([switch]$PresentOnly,[string]$Class)
+    [pscustomobject]@{ Status='OK'; FriendlyName='SAMSUNG Mobile USB Serial Port (COM91)'; InstanceId='USB\VID_04E8&DIAGSERD\1' }
+}
+function Get-PnpDeviceProperty {
+    [CmdletBinding(SupportsShouldProcess)]
+    param([string]$InstanceId,[string]$KeyName)
+    if (-not $PSCmdlet.ShouldProcess($InstanceId,$KeyName)) { return }
+    $value = if ($KeyName -eq 'DEVPKEY_Device_Parent') { 'USB\VID_04E8&PID_685D\TEST-DEVICE' } else { @('USB\DiagSerd&MI_02') }
+    [pscustomobject]@{ Data=$value }
+}
+foreach ($preview in $false,$true) {
+    $found = & { $WhatIfPreference = $preview; Resolve-TwPort 'TEST-DEVICE' }
+    Assert-True ($found -ceq 'COM91') "port pairing with WhatIf=$preview"
+}
+Assert-Rejected { Resolve-TwPort 'OTHER-DEVICE' } '無法唯一配對'
+Write-Host 'PASS diagnostic port pairing during preview'
