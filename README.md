@@ -2,7 +2,7 @@
 
 讓台版 Samsung Galaxy 連上中華電信 **5G SA（獨立組網）** 的 Windows 工具。免 Root，也不必解鎖 Bootloader。
 
-[摘要](#摘要) · [支援機型](#支援機型) · [政策說明](#政策說明) · [檢查與備份](#檢查與備份) · [啟用與還原](#啟用與還原) · [進階用法](#進階用法) · [常見問題](#常見問題) · [實測紀錄](TEST_RESULTS.md)
+[摘要](#摘要) · [支援機型](#支援機型) · [政策說明](#政策說明) · [使用 Start.cmd](#使用-startcmd) · [啟用與還原](#啟用與還原) · [進階用法](#進階用法) · [常見問題](#常見問題) · [實測紀錄](TEST_RESULTS.md)
 
 ## 摘要
 
@@ -10,16 +10,16 @@
 
 - **操作方式**　雙擊 `Start.cmd`，輸入數字選擇功能。缺少必要軟體時，經同意後自動安裝。
 - **預設安全**　檢查與備份只讀取手機。啟用和還原都會先預覽，確認後才寫入。
-- **實測成果**　截至 2026-12-22，7 款機型曾以中華電信（`46692`）[新版 SUCI 卡](https://www.cht.com.tw/home/consumer/mobservice/basic/950)接入 SA。
+- **實測成果**　截至 2026-12-22，9 款機型曾以中華電信（`46692`）[新版 SUCI 卡](https://www.cht.com.tw/home/consumer/mobservice/basic/950)接入 SA。
 
 | 接入 SA 時的政策 | 機型 |
 |---|---|
-| 原廠政策，未修改 | S21 Ultra、S21+、S21、S20 FE |
+| 原廠政策，未修改 | S21 Ultra、S21+、S21、S20 FE、A52s 5G |
 | 修改 A 類政策 | S23 Ultra、S23+ |
-| 修改 B 類政策 | S21 FE |
+| 修改 B 類政策 | S21 FE、A52 5G |
 
 > [!WARNING]
-> 上述修改使用舊版或專用工具完成。**目前版本的啟用與還原只通過離線及模擬測試，尚未在實機完整驗證。** 修改基頻政策可能中斷行動網路，請自行評估風險。
+> 主腳本已在 [A52 5G（Android 14）](TEST_RESULTS.md#a52-5g-修改-b-類政策後接入-sa) 實機啟用 SA，重開機後保留修改。**還原僅通過離線與模擬測試。** 其他機型的寫入實測使用舊版或專用工具。修改基頻政策可能中斷行動網路，請自行評估風險。
 
 ## 支援機型
 
@@ -36,14 +36,15 @@
 | [S21 FE 5G](TEST_RESULTS.md#s21-fe-首次確認-5g-sa) | `SM-G9900` | 12 / 4.1 | `G9900ZHS3CVJ1` | [✅ 是](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/prod_brief_qcom_sd888_5g_1.pdf#page=2) | ❌ 否 | ✅ B 類 | ✅ 是 |
 | [S20 FE 5G](TEST_RESULTS.md#s20-fe-5g-原廠-sa-註冊與數據回落) | `SM-G781B` | 13 / 5.1 | `G781BXXSIHYJ1` | [✅ 是](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/prod_brief_qcom_sd865_5g.pdf#page=2) | ✅ 是 | - | ✅ 是 |
 | [Z Flip3 5G](TEST_RESULTS.md#z-flip3-5g-插卡複核) | `SM-F7110` | 13 / 5.1.1 | `F7110ZSS5FWK2` | [✅ 是](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/prod_brief_qcom_sd888_5g_1.pdf#page=2) | ❌ 否 | ✅ B 類（離線驗證） | 🟡 未觀察到 |
-| [A52 5G](TEST_RESULTS.md#a-系列唯讀檢查) | `SM-A5260` | 14 / 6.1 | `A5260ZHSCGYC1` | [✅ 是](https://www.qualcomm.com/news/releases/2020/09/qualcomm-adds-new-5g-mobile-platform-snapdragon-7-series) | ❌ 否 | ✅ B 類（離線驗證） | 🟡 未觀察到 |
+| [A52s 5G](TEST_RESULTS.md#a52s-5g-原廠接入-sa) | `SM-A528B` | 14 / 6.1 | `A528BZTSBGYI3` | [✅ 是](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/Snapdragon-778G-5G-Product-Brief.pdf#page=2) | ✅ 是 | - | ✅ 是 |
+| [A52 5G](TEST_RESULTS.md#a52-5g-修改-b-類政策後接入-sa) | `SM-A5260` | 14 / 6.1 | `A5260ZHSCGYC1` | [✅ 是](https://www.qualcomm.com/news/releases/2020/09/qualcomm-adds-new-5g-mobile-platform-snapdragon-7-series) | ❌ 否 | ✅ B 類 | ✅ 是 |
 | [A42 5G](TEST_RESULTS.md#a-系列唯讀檢查) | `SM-A426B` | 12 / 4.1 | `A426BXXU3DVG3` | [✅ 是](https://www.qualcomm.com/news/releases/2020/09/qualcomm-adds-new-5g-mobile-platform-snapdragon-7-series) | ✅ 是 | - | 🟡 未觀察到 |
 | [A32 5G](TEST_RESULTS.md#a-系列唯讀檢查) | `SM-A326BR` | 13 / 5.1 | `A326BRZHSECYB1` | [✅ 是](https://www.mediatek.com/zh-tw/press-room/mediatek-announces-dimensity-720-its-newest-5g-chip-for-premium-5g-experiences-on-mid-tier-smartphones) | ❓ 待確認 | ❌ 否 | 🟡 未觀察到 |
 
 - **原廠政策**　✅ 允許，不必修改　❌ 受限，可用本工具修改　❓ 待確認
 - **成功接入**　✅ 曾確認 SA　🟡 插卡後只見 LTE 或 NSA　⏳ 尚未插卡測試
 - **離線驗證**　只用備份檔測試過，還沒有在實機修改。S23 FE 的樣本取自無卡狀態，插卡後須重新檢查。
-- **S20 FE**　診斷介面為 `MI_03`，本工具只支援 `MI_02`，因此無法讀取政策檔。這款手機不必修改。
+- **S20 FE 5G**　支援表列出 Android 13 的實測版本。檢查與備份會自動選用同機的 `MI_03`。原廠實測已註冊 SA，單靠這版 XML 仍需知道基頻群組才能判斷。
 - **A32 5G**　聯發科機型，不適用本工具。
 
 其他 Samsung 高通機型也可以嘗試檢查與備份。各機型的測試條件見[實測紀錄](TEST_RESULTS.md#各機型實測結果)。
@@ -56,7 +57,9 @@
 |---|---|---|---|
 | **A 類** | 台灣專用清單，SA 關閉 | S23 Ultra、S23+ | 可修改，影響範圍限於台灣 |
 | **B 類** | 多地區共用清單，SA 關閉 | S23 FE、S21 FE、Z Flip3、A52 5G | 可修改，但會影響部分海外漫遊 |
-| **C 類** | 已允許 SA | S21 Ultra、S21+、S21、S20 FE、A42 5G | 維持原廠，不必修改 |
+| **C 類** | 已允許 SA | S21 Ultra、S21+、S21、S20 FE、A52s 5G、A42 5G | 維持原廠，不必修改 |
+
+檢查時，`carrier_policy.xml` 顯示 `Allowed` 代表台灣適用的分支允許 SA（C 類），實際連線仍須看[註冊結果](#如何確認真的連上-sa)。例如 [A52s 5G](TEST_RESULTS.md#a52s-5g-原廠接入-sa) 適用第 2 個分支，無需套用 A52 5G 的 B 類修改。
 
 ### 修改內容
 
@@ -76,39 +79,68 @@ A 類修改 `rf_bands_tw_no_SA`，B 類修改 `rf_bands_no_SA_roam`。修改前�
 - **換卡刷新**　套用於整份電信商政策，可能影響其他 SIM 與漫遊。只想啟用 SA 時，可選擇「只處理 5G SA」。
 - **政策覆寫**　更換 SIM 或更新韌體後，修改仍可能被覆寫，詳見[換卡測試](TEST_RESULTS.md#換卡覆寫與-sa-註冊)。
 
-## 檢查與備份
+## 使用 Start.cmd
 
-### 事前準備
+依「準備 → 檢查 → 備份 → 啟用 → 確認」的順序操作。檢查結果若是 C 類或已註冊 5G SA，做到檢查就好，不必啟用。
+
+### 準備電腦與手機
 
 1. 下載整個專案並解壓縮，保留所有檔案。
 2. 在電腦安裝 [Samsung USB 驅動](https://developer.samsung.com/android-usb-driver)。
-3. 在手機開啟 USB 偵錯，接上電腦後按「允許」。
-4. 在手機撥號畫面輸入 `*#0808#`，選擇 `DM + MODEM + ADB`。只查網路註冊時可略過，但無法讀取政策檔。
+3. 在手機的「設定 → 開發人員選項」開啟「USB 偵錯」，接上電腦後按「允許」。
+   - 若開關呈灰色，先到「設定 → 安全性與隱私權」暫時關閉[自動封鎖程式](https://www.samsung.com/tw/support/mobile-devices/protect-your-galaxy-device-with-the-new-auto-blocker-feature/)（圖 1），再回來開啟。
+4. 在手機撥號畫面輸入 `*#0808#`，記下原本的 USB 模式，改選 **`DM + MODEM + ADB`**，再按左下角的 `OK`（圖 2）。
+   - 清單中有多個相似選項，請認明 `DM` 開頭、`+ ADB` 結尾。
+   - 只想查 SA 註冊時可略過這一步，但無法讀取政策檔。
 
-### 操作選單
+| 圖 1　關閉自動封鎖程式 | 圖 2　選擇 `DM + MODEM + ADB` |
+|:---:|:---:|
+| <img src="https://raw.githubusercontent.com/lokey0905/TWSamsung_5GSA/main/docs/images/auto-blocker-marked.png" width="260" alt="安全性與隱私權頁面下方的自動封鎖程式開關已關閉"> | <img src="https://raw.githubusercontent.com/lokey0905/TWSamsung_5GSA/main/docs/images/usb-settings-marked.png" width="260" alt="USBSettings 清單下方已選取 DM + MODEM + ADB，左下角有 OK 按鈕"> |
 
-雙擊 `Start.cmd`。第一次使用時，若缺少 PowerShell 7.4 以上或 adb，輸入 `Y` 即可透過 winget 從官方來源安裝。
+### 開啟選單
+
+雙擊 `Start.cmd`。程式會先檢查電腦上的軟體，再顯示選單。
+
+- **`[OK]`**　已安裝。
+- **`[缺少]`**　缺少 PowerShell 7.4 以上或 adb。輸入 `Y` 即可透過 winget 從官方來源安裝。
+- **`[提醒]`**　未偵測到 Samsung USB 驅動，請依準備步驟安裝。
 
 | 選項 | 功能 | 寫入手機 |
 |:---:|---|:---:|
-| `1` | 檢查網路註冊與政策 | 否 |
-| `2` | 備份政策檔到 `backups` 資料夾 | 否 |
-| `3` | 啟用 5G SA | 確認後寫入 |
-| `4` | 還原原廠設定 | 確認後寫入 |
-| `5` | 用備份檔離線預覽，不連接手機 | 否 |
+| `1` | [檢查手機](#檢查手機選項-1) | 否 |
+| `2` | [備份政策檔到電腦](#備份政策檔選項-2) | 否 |
+| `3` | [啟用 5G SA](#啟用-5g-sa選項-3) | 確認後寫入 |
+| `4` | [還原原廠設定](#還原原廠設定選項-4) | 確認後寫入 |
+| `5` | [離線預覽備份](#離線預覽備份選項-5) | 否 |
+| `0` | 離開。在子選單中則是返回 | 否 |
 
-同時連接多台手機時，選單會先詢問要操作哪一台。
+同時連接多台手機時，程式會詢問要操作哪一台。
 
-### 如何確認真的連上 SA
+### 檢查手機（選項 1）
 
-執行選項 `1`，查看 `SIM` 開頭的註冊結果。
+先看「即時註冊」，再看「頻段政策」。
 
-| 顯示內容 | 判讀 |
-|---|---|
-| `PS/WWAN HOME / NR` 或 `ROAMING / NR` | **已註冊 5G SA** |
-| `PS/WWAN HOME / LTE` | 目前使用 LTE 或 NSA |
+| 畫面顯示 | 意思 | 下一步 |
+|---|---|---|
+| 即時註冊：已註冊 5G SA | 已經連上 SA | 不必啟用 |
+| 頻段政策：受限（A 類或 B 類） | 原廠政策不允許在台灣使用 SA | [備份](#備份政策檔選項-2)後再[啟用](#啟用-5g-sa選項-3) |
+| 頻段政策：已允許 SA（A 類或 B 類） | 已經修改過 | 不必重複啟用，直接[確認連線](#如何確認真的連上-sa) |
+| 頻段政策：已允許 SA（C 類，無需修改） | 原廠政策沒有限制 | 不必啟用，直接[確認連線](#如何確認真的連上-sa) |
+| 未讀取 EFS | USB 模式不含診斷介面 | 依[圖 2](#準備電腦與手機) 重選 USB 模式 |
 
-手機的 5G 圖示、`NR_NSA`，以及政策狀態 `Trial` 或 `hardware`，都不能證明已連上 SA。
+「頻段政策」是模擬中華電信 SIM 在台灣適用的規則，不代表目前的連線狀態。各類別的差異見[政策說明](#政策說明)。
+
+「已讀檔案」為 5 / 6 份時，若只缺輔助檔 `pre.xml`，不影響判讀。「符合已知樣本」只代表檔案內容相符，實機操作仍須符合[使用條件](#使用條件)。
+
+### 備份政策檔（選項 2）
+
+備份會存到專案內的 `backups` 資料夾，名稱為 `日期時間-Backup-代碼`。內容只有政策檔，無法還原完整 EFS 或個人資料。
+
+### 離線預覽備份（選項 5）
+
+選擇一份備份後，可以檢查政策內容、預覽啟用或還原，也可以模擬 B 類修改對各地區的影響。全程不連接手機，也不修改備份。
+
+離線預覽無法查詢手機的即時註冊。清單最多列出 8 份備份，其他備份請選 `9` 並輸入路徑。
 
 ## 啟用與還原
 
@@ -123,20 +155,72 @@ A 類修改 `rf_bands_tw_no_SA`，B 類修改 `rf_bands_no_SA_roam`。修改前�
 
 不符合條件時，工具會停止並說明原因。
 
-### 啟用步驟
+### 啟用 5G SA（選項 3）
 
-1. 選擇 `3`，再選擇要處理的項目。一般選「兩項都處理」。
-2. 核對預覽內容。若顯示「指定項目已符合目標狀態」，輸入 `N` 結束即可。
-3. 輸入 `Y` 繼續。若預覽顯示 16 碼預覽碼，請照畫面輸入，再完成最後確認。
-4. 出現「檔案已驗證」才代表寫入完成。
-5. 在手機的「開發人員選項 → 5G network mode」選擇 `SA mode`。
-6. 等待幾分鐘，執行選項 `1` 確認註冊結果。
+1. 選擇要處理的項目，一般選「兩項都處理」。各項目的作用見[修改內容](#修改內容)。
+2. 程式先顯示預覽，這時不會修改手機。請核對欄位、原值與新值。
+   - 顯示「指定項目已符合目標狀態」時，輸入 `N` 結束即可。
+   - 顯示「預覽未通過」時，程式會自動停止。
+3. 內容正確就輸入 `Y`。
+4. 畫面若有 16 碼預覽碼，照著輸入。沒有就直接按 Enter。
+5. 在最後一次確認輸入 `Y`，程式會先備份再寫入。
+6. 看到「檔案已驗證」才代表寫入完成。接著[確認是否連上 SA](#如何確認真的連上-sa)。
 
-工具會在寫入前自動備份到 `backups`，**請保留其中的 `before` 資料夾**。這份備份只包含政策檔，無法還原完整 EFS 或個人資料。
+寫入前的備份位於 `backups` 中名稱含 `Apply` 的資料夾，**請保留裡面的 `before` 資料夾**，還原時可能會用到。
 
-### 還原步驟
+### 如何確認真的連上 SA
 
-選擇 `4`，後續流程與啟用相同。啟用時若用過預覽碼，請選擇「有，選擇啟用前的備份」，並指定當時的 `before` 資料夾。還原不要求網路註冊。
+等待幾分鐘，再執行選項 `1` 查看「即時註冊」。剛開機或插卡後可能先顯示 LTE，稍候再查即可，不必重新寫入。
+
+| 顯示內容 | 判讀 |
+|---|---|
+| `PS/WWAN HOME / NR` 或 `ROAMING / NR` | **已註冊 5G SA** |
+| `PS/WWAN HOME / LTE` | 目前使用 LTE 或 NSA |
+
+手機的 5G 圖示、`NR_NSA`，以及政策狀態 `Trial` 或 `hardware`，都不能證明已連上 SA。
+
+#### 切換 SA mode
+
+啟用完成後，畫面會建議選擇 `SA mode`。是否必要尚未驗證，可以先等幾分鐘，仍未連上 SA 再切換。
+
+1. 開啟「設定 → 開發人員選項 → 5G network mode」，先記下原本的設定。部分手機可能沒有這個選項。
+2. 選擇 `SA mode`（圖 3），將 5G 限制為 SA。手機仍可能回落到 4G／4G+。
+3. 稍候再執行選項 `1`。測試後可切回原本的設定。
+
+| 圖 3　選擇 `SA mode` |
+|:---:|
+| <img src="https://raw.githubusercontent.com/lokey0905/TWSamsung_5GSA/main/docs/images/sa-mode-marked.png" width="260" alt="開發人員選項的 5G network mode 選單，已選取中間的 SA mode"> |
+
+#### 用愛蓁電信查看頻段
+
+確認註冊不必安裝第三方 App。想查看頻段和頻寬時，可開啟[愛蓁電信 App](https://aizhen-93.github.io/Telecom/SpectrumInfo466_v1/Topics/azt_app.html) 的「基地台」頁面，並參考[作者的 YouTube 介紹影片](https://youtu.be/QWAfxK8u1e4)。
+
+1. 選擇行動數據使用的 SIM。
+2. 確認電信商名稱下方顯示 `NR SA`。
+3. 在「NR頻段連接組合」查看「頻段」與「頻寬」。
+
+| 圖 4　n78（畫面顯示 `N78`） | 圖 5　n1（畫面顯示 `N01`） |
+|:---:|:---:|
+| <img src="https://raw.githubusercontent.com/lokey0905/TWSamsung_5GSA/main/docs/images/aizhen-n78-marked.png" width="260" alt="愛蓁電信顯示中華電信 NR SA，頻段 N78，推估頻寬 90 MHz"> | <img src="https://raw.githubusercontent.com/lokey0905/TWSamsung_5GSA/main/docs/images/aizhen-n1-marked.png" width="260" alt="愛蓁電信顯示中華電信 NR SA，頻段 N01，推估頻寬 20 MHz"> |
+| 3500 MHz（TDD），推估頻寬 90 MHz | 2100 MHz，推估頻寬 20 MHz |
+
+圖 4、圖 5 是中華電信在兩個不同時間的畫面。依[愛蓁電信常見問題](https://aizhen-93.github.io/Telecom/SpectrumInfo466_v1/Topics/azt_app.html)的說明，頻寬欄的 `90*` 和 `20*` 帶有星號，表示 App 根據其他資料推估頻寬。
+
+部分 Samsung 手機可能無法在 App 顯示完整的 5G NSA 頻段。若 App 顯示 4G、手機「SIM 卡狀態」顯示 NSA，請在同一時間用選項 `1` 核對同一張 SIM 的即時註冊。`HOME / LTE` 只能確認當下未註冊 SA，仍可能使用 NSA。
+
+### 還原原廠設定（選項 4）
+
+1. 選擇要還原的項目，一般選「兩項都處理」。
+2. 程式會詢問啟用時有沒有用過 16 碼預覽碼。
+   - 沒有或不確定，選 `1`。
+   - 有，選 `2`，再選擇當時名稱含 `Apply` 的 `before` 資料夾。
+3. 後續的預覽、確認與寫入流程和[啟用](#啟用-5g-sa選項-3)相同。
+
+還原不要求網路註冊，仍須開啟 `DM + MODEM + ADB`。
+
+### 完成後恢復手機設定
+
+全部操作完成後，再次輸入 `*#0808#` 切回原本的 USB 模式。若先前關閉了自動封鎖程式，也請重新開啟。
 
 ### 操作中斷
 
@@ -197,9 +281,11 @@ A 類修改 `rf_bands_tw_no_SA`，B 類修改 `rf_bands_no_SA_roam`。修改前�
 
 | 狀況 | 處理方式 |
 |---|---|
-| 已啟用，仍未連上 SA | 確認已選 `SA mode`、門號已開通 SA，且[所在地有訊號](TEST_RESULTS.md#後續驗證方式)。剛開機或插卡後請稍候再查 |
+| 已啟用，仍未連上 SA | 確認門號已開通 SA，且[所在地有 SA 涵蓋](TEST_RESULTS.md#後續驗證方式)。剛開機或插卡後請稍候再查，也可試用 [`SA mode`](#切換-sa-mode) |
+| USB 偵錯無法開啟 | 檢查[自動封鎖程式](#準備電腦與手機)是否已開啟（圖 1） |
 | 要求確認 USB 偵錯授權 | 解鎖手機並按「允許」，確認 USB 線支援資料傳輸 |
-| 未讀取 EFS，或無法配對診斷埠 | 重新選擇 `DM + MODEM + ADB`，確認已安裝 Samsung USB 驅動 |
+| 未讀取 EFS，或無法配對診斷埠 | 確認已安裝 Samsung USB 驅動，依[圖 2](#準備電腦與手機) 選擇 `DM + MODEM + ADB` 並按 `OK`，等電腦重新辨識手機後再執行選項 `1` |
+| `Hello 0x13` | 診斷埠拒絕 EFS 交握。台版 S20 FE 5G 請使用新版 `Start.cmd`，移除手動指定的 `-Port`，確認顯示 `MI_03` |
 | 找不到 `carrier_policy.xml` | 插入 SIM 後重新檢查 |
 | 電腦沒有 winget | 依畫面上的網址安裝。也可將 `platform-tools` 資料夾放進專案 |
 

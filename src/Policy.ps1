@@ -88,7 +88,7 @@ function Read-TwFolder([string]$Directory, [switch]$AllowMissing, [switch]$PairO
     return $result
 }
 
-# 單檔雜湊只供顯示。已知兩檔組合和新結構分開驗證。
+# Stock / Trial 依雜湊比對，Allowed 只表示台灣分支已允許 SA，不代表已驗證原廠檔。
 function Get-TwStates([hashtable]$Files,[switch]$PairOnly) {
     $names = if ($PairOnly) { $TwTargets } else { $TwFiles }
     foreach ($name in $names) {
@@ -105,6 +105,9 @@ function Get-TwStates([hashtable]$Files,[switch]$PairOnly) {
                 if ($hash -ceq $rule.TrialHash) { $state='Trial'; $value='hardware' }
             }
             if ($hash -ceq $TwLegacy.TrialHash) { $state='Trial'; $value='hardware (舊版)' }
+            if ($state -ceq 'Unknown' -and (Get-TwPolicyRoute $Files).Kind -ceq 'C') {
+                $state='Allowed'; $value='hardware'
+            }
         } elseif ($name -ceq 'policies.xml' -and $hash -cin $TwRefreshRules.Values.TrialHash) {
             $state='Trial'; $value='false'
         } elseif ($name -cnotin $TwTargets) {
@@ -234,10 +237,13 @@ function Get-TwPlan {
         if (!$Files.ContainsKey($name)) { throw "缺少必要檔案 $name，政策組合未驗證。" }
     }
     $route = Get-TwPolicyRoute $Files
-    $profile = Get-TwProfileName $Files
-    if ($route.Kind -cnotin 'A','B') {
-        throw "未驗證的台灣分支或無需修改 carrier_policy.xml。$($route.Summary)"
+    if ($route.Kind -ceq 'C') {
+        throw 'C 類已允許 SA，無需修改。僅提供檢查與備份。'
     }
+    if ($route.Kind -cnotin 'A','B') {
+        throw "未驗證的台灣分支。$($route.Summary)"
+    }
+    $profile = Get-TwProfileName $Files
     if ($null -ne $OriginalFiles -and $Action -ne 'Restore') { throw '原始備份僅供還原使用。' }
     if (!$profile -or $null -ne $OriginalFiles) {
         return New-TwStructuralPlan $Files $Action $Scope $route $OriginalFiles

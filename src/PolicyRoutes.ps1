@@ -55,11 +55,19 @@ function Get-TwRouteContext([xml]$Document) {
     [pscustomobject]@{ Initial=$root.SelectSingleNode('initial'); Lists=$lists; Cases=$cases }
 }
 
-# 支援有序 case 內的邏輯組合。未知條件一律停止，不能當成 false 而落入預設分支。
+# group_is 的執行期值無法從 XML 得知，用 $null 保留不確定性。格式不明仍立即停止。
 function Test-TwCondition($Node,$Context,[string]$SimPlmn,[string]$LocationMcc,[int]$Depth=0) {
-    if ($Depth -gt 12 -or $Node.NamespaceURI -or $Node.InnerText.Trim()) { Stop-TwRoute '條件格式未支援。' }
+    if ($Depth -gt 12 -or $Node.NamespaceURI) { Stop-TwRoute '條件格式未支援。' }
     $op = $Node.LocalName
     $children = $Node.SelectNodes('*')
+    if ($op -ceq 'group_is') {
+        if ($Node.Attributes.Count -or $children.Count -or $Node.InnerText.Trim() -cnotmatch '^[0-9]+$') {
+            Stop-TwRoute '群組條件格式未支援。'
+        }
+        return $null
+    }
+    # 只檢查本層文字。邏輯節點的 InnerText 也會包含子節點的群組編號。
+    if ($Node.SelectSingleNode('text()[normalize-space(.)!=""]')) { Stop-TwRoute '條件格式未支援。' }
     if ($op -cin 'all_of','any_of','not') {
         if ($Node.Attributes.Count -or !$children.Count -or ($op -ceq 'not' -and $children.Count -ne 1)) {
             Stop-TwRoute '邏輯條件不完整。'
@@ -67,9 +75,11 @@ function Test-TwCondition($Node,$Context,[string]$SimPlmn,[string]$LocationMcc,[
         $flags = @(foreach ($child in $children) {
             Test-TwCondition $child $Context $SimPlmn $LocationMcc ($Depth+1)
         })
+        if ($op -ceq 'all_of' -and $flags -contains $false) { return $false }
+        if ($op -ceq 'any_of' -and $flags -contains $true) { return $true }
+        if ($flags -contains $null) { return $null }
         if ($op -ceq 'not') { return !$flags[0] }
-        if ($op -ceq 'all_of') { return $flags -notcontains $false }
-        return $flags -contains $true
+        return $op -ceq 'all_of'
     }
     if ($children.Count) { Stop-TwRoute '無法判讀巢狀條件。' }
     if ($op -ceq 'true' -and !$Node.Attributes.Count) { return $true }
@@ -91,6 +101,7 @@ function Resolve-TwSelection($Context,[string]$SimPlmn,[string]$LocationMcc) {
     $branch = $Context.Initial
     $condition = $null
     $number = 0
+    $usesGroup = $false
     foreach ($case in $Context.Cases) {
         $number++
         $parts = $case.SelectNodes('*')
@@ -98,25 +109,45 @@ function Resolve-TwSelection($Context,[string]$SimPlmn,[string]$LocationMcc) {
             $parts[1].Attributes.Count -or ($parts[0].LocalName -ceq 'true' -and $number -ne $Context.Cases.Count)) {
             Stop-TwRoute '分支結構或預設分支順序不符。'
         }
-        if (Test-TwCondition $parts[0] $Context $SimPlmn $LocationMcc) {
+        if ($parts[0].SelectSingleNode('descendant-or-self::group_is')) { $usesGroup = $true }
+        $matchesCase = Test-TwCondition $parts[0] $Context $SimPlmn $LocationMcc
+        if ($null -eq $matchesCase) { Stop-TwRoute '需要實際基頻群組才能判斷適用分支。' }
+        if ($matchesCase) {
             $condition = $parts[0]
             $branch = $parts[1]
             break
         }
     }
     if ($number -and !$condition) { Stop-TwRoute '未找到適用的分支。' }
-    if ($branch.SelectNodes('rf_bands').Count -ne 1 -or $branch.SelectNodes('rat_capability').Count -ne 1 -or
+    if ($branch.SelectNodes('rf_bands').Count -ne 1 -or $branch.SelectNodes('rat_capability').Count -gt 1 -or
         $branch.SelectSingleNode('*[not(self::rf_bands or self::rat_capability or self::freq_list or self::boolean_define)]')) {
         Stop-TwRoute '不支援的頻段或制式結構。'
     }
+    $rf = $branch.SelectSingleNode('rf_bands')
+    if ($rf.Attributes.Count -ne 1 -or $rf.HasChildNodes) { Stop-TwRoute '頻段條件不明。' }
     $rat = $branch.SelectSingleNode('rat_capability')
-    $supported = ($rat.GetAttribute('base') -ceq 'hardware' -and !$rat.SelectSingleNode('*')) -or
+    # A52s 的 then 只指定 RF。群組推論和沿用 initial 都只限直接開放硬體的 C 類，
+    # 不讓原本無法判讀的 A、B 類透過這兩項推論取得寫入資格。
+    if ($usesGroup -or !$rat) {
+        if ($rf.GetAttribute('base') -cne 'hardware' -or
+            $Context.Initial.SelectSingleNode('rat_capability_if | rf_bands_if | define_fullrat_config')) {
+            Stop-TwRoute '涉及群組或沿用初始制式，無法確認硬體頻段。'
+        }
+    }
+    if (!$rat) {
+        if (!$number -or $Context.Initial.SelectNodes('rat_capability').Count -ne 1) {
+            Stop-TwRoute '缺少唯一的初始制式。'
+        }
+        $rat = $Context.Initial.SelectSingleNode('rat_capability')
+        if ($rat.GetAttribute('base') -cne 'hardware') {
+            Stop-TwRoute '初始制式未明確允許硬體能力。'
+        }
+    }
+    $supported = ($rat.GetAttribute('base') -ceq 'hardware' -and !$rat.SelectSingleNode('* | text()[normalize-space(.)!=""]')) -or
         ($rat.GetAttribute('base') -ceq 'none' -and $rat.SelectNodes('*').Count -eq 1 -and
          $rat.SelectSingleNode('include[not(*)]') -and ($rat.InnerText.Trim() -split '\s+') -ccontains '5G')
     if (!$supported -or $rat.Attributes.Count -ne 1) { Stop-TwRoute '無法確認 5G 制式條件。' }
 
-    $rf = $branch.SelectSingleNode('rf_bands')
-    if ($rf.Attributes.Count -ne 1 -or $rf.HasChildNodes) { Stop-TwRoute '頻段條件不明。' }
     $name = $rf.GetAttribute('list')
     if ($rf.GetAttribute('base') -ceq 'hardware') {
         $base = 'hardware'
@@ -143,7 +174,7 @@ function Resolve-TwSelection($Context,[string]$SimPlmn,[string]$LocationMcc) {
 # 以中華電信測試情境作為固定基準，不讀取或保存用戶 IMSI。
 function Get-TwPolicyRoute([hashtable]$Files) {
     $result = [pscustomobject]@{
-        Kind='Unknown'; SaBase='unknown'; CaseNumber=-1; KnownSample=$false
+        Kind='Unknown'; SaBase='unknown'; CaseNumber=-1; BandList=''; KnownSample=$false
         Summary='待確認。查無 carrier_policy.xml，部分機型插卡後才會載入，請插卡後重新檢查。'
     }
     if (!$Files.ContainsKey('carrier_policy.xml')) { return $result }
@@ -171,6 +202,7 @@ function Get-TwPolicyRoute([hashtable]$Files) {
                 else { 'ROW 通用規則採用硬體頻段。' }
         } else { Stop-TwRoute '無法歸入已支援的台灣規則。' }
         $result.CaseNumber = $number
+        $result.BandList = $selection.BandList
         $result.SaBase = $base
         $result.KnownSample = $TwCarrierSamples[(Get-TwHash $bytes)] -ceq $result.Kind
         if (!$result.KnownSample) { $result.Summary += ' 新樣本，分支依 XML 結構推算。' }

@@ -61,7 +61,15 @@ foreach ($name in $TwFiles) {
 $source = Join-Path $scratch 'pre.xml'
 $backup = Join-Path $scratch 'backup'
 $argsLocal = @{InputDirectory=$source;BackupRoot=$backup}
-& $entry @argsLocal -Action Check *> $null
+$summary = & $entry @argsLocal -Action Check *>&1 | Out-String
+Assert-ReadOnlyResult ($summary -match '未查詢手機的網路註冊' -and $summary -notmatch '已註冊 5G SA|即時註冊') 'offline status'
+Assert-ReadOnlyResult ($summary -match '頻段政策\s+待確認' -and $summary -notmatch '頻段政策\s+(受限|已允許)') 'unknown route despite a matching node'
+Assert-ReadOnlyResult ($summary -match '5 / 6 份，缺少輔助檔 pre.xml' -and $summary -match '換卡刷新\s+已關閉（false）') 'auxiliary file and refresh'
+foreach ($target in $TwTargets) {
+    $summary = & $entry -InputDirectory (Join-Path $scratch $target) *>&1 | Out-String
+    Assert-ReadOnlyResult ($summary.Contains("缺少 $target，無法核對修改組合") -and
+        $summary -notmatch '不影響目標檔比對|已知樣本|只處理 5G SA') "missing target $target"
+}
 & $entry @argsLocal -Action Backup -WhatIf *> $null
 foreach ($verb in 'Apply','Restore') {
     Assert-ReadOnlyFailure { & $entry @argsLocal -Action $verb -WhatIf } '未驗證'

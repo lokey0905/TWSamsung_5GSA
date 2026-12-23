@@ -30,13 +30,14 @@ $ErrorActionPreference = 'Stop'
 
 $readOnly = $Action -in 'Check','Backup','SimulateB'
 $localOnly = $PSCmdlet.ParameterSetName -eq 'Local'
+$simState = ''
 if ($OriginalDirectory -and $Action -ne 'Restore') { throw '-OriginalDirectory 僅用於 Restore。' }
 if ($PreviewId -and $readOnly) { throw '-PreviewId 僅用於 Apply 或 Restore。' }
 if ($Action -eq 'SimulateB' -and !$localOnly) { throw 'SimulateB 僅限離線，請指定 -InputDirectory。' }
 if ($localOnly) {
     $files = Read-TwFolder $InputDirectory -AllowMissing
     $target = '離線副本'
-    Write-Host '離線模式，僅處理電腦上的副本。'
+    Write-Host '離線模式　僅處理電腦上的副本，未查詢手機的網路註冊。'
 } else {
     if (-not $IsWindows) { throw '手機連線模式需要 Windows。' }
     . (Join-Path $PSScriptRoot 'src/Device.ps1')
@@ -48,7 +49,8 @@ if ($localOnly) {
     Write-Host "SIM $($state.SIM)   網路 $($state.Network)   Knox $($state.Knox)   Verified Boot $($state.Verified)"
     if ($readOnly) {
         . (Join-Path $PSScriptRoot 'src/Registration.ps1')
-        Write-Host (Get-TwRegistration $device)
+        $simState = $state.SIM
+        Write-Host "【即時註冊】$(Get-TwRegistration $device)" -ForegroundColor Cyan
         if (($state.USB -split ',') -notcontains 'diag') {
             Write-Warning '僅完成 ADB 狀態檢查，未讀取 EFS。讀取政策需啟用 DM + MODEM + ADB。'
             return
@@ -57,30 +59,21 @@ if ($localOnly) {
         # 取得政策前先檢查開機及 SIM 狀態。
         Assert-TwWriteState $state $state $Action
     }
-    $com = Resolve-TwPort $device.Serial $Port
+    $diagInterface = Get-TwDiagInterface $state $Action
+    $com = Resolve-TwPort $device.Serial $Port -Interface $diagInterface
     $target += " / $com"
-    Write-Host "已配對診斷埠 $com"
+    Write-Host "已配對診斷埠 $com（$diagInterface）"
     Initialize-TwPort
     $files = Get-TwSnapshot $com -AllowMissing:$readOnly -PairOnly:(!$readOnly)
 }
 
 $states = @(Get-TwStates $files -PairOnly:(!$readOnly))
+if ($readOnly) {
+    . (Join-Path $PSScriptRoot 'src/Report.ps1')
+    Show-TwPolicyReport -Files $files -Action $Action -Offline:$localOnly -SimState $simState
+}
 $states | Format-Table File,State,Value,Bytes -AutoSize | Out-String | Write-Host
 if ($readOnly) {
-    Write-Host "台灣 SA（模擬 466-92 在 MCC 466，僅分析 carrier_policy.xml）：$(Get-TwCarrierSummary $files)"
-    Write-Host "換卡刷新：$(Get-TwRefreshSummary $files)"
-    $profile = Get-TwProfileName $files
-    if ($profile) {
-        Write-Host "兩份目標檔符合已驗證組合 $profile，讀到 $($files.Count) / $($TwFiles.Count) 份政策。"
-    } elseif ((Get-TwPolicyRoute $files).Kind -ceq 'C') {
-        Write-Host 'C 類無需修改，僅提供檢查與備份。'
-    } else {
-        try {
-            $candidate = Get-TwPlan $files Apply Both
-            Write-Host "新 XML 組合，$($candidate.Kind) 類。實機寫入前請先用 -WhatIf 預覽並核對變更。"
-        } catch { Write-Warning "無法產生雙項套用計畫。$($_.Exception.Message)" }
-    }
-    Write-Host '政策檔的狀態無法單獨證明已註冊 5G SA。'
     if ($Action -eq 'Check') { return }
     if ($Action -eq 'SimulateB') {
         $preview = Get-TwBPreview $files

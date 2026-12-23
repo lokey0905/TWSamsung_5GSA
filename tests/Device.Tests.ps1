@@ -257,3 +257,44 @@ foreach ($preview in $false,$true) {
 }
 Assert-Rejected { Resolve-TwPort 'OTHER-DEVICE' } '無法唯一配對'
 Write-Host 'PASS diagnostic port pairing during preview'
+
+# 同一支 S20 FE 有兩個 DiagSerd，另一支手機也有 MI_03。只能選到同機、同介面的唯一埠。
+$fe = [pscustomobject]@{Model='SM-G781B'; CSC='BRI'}
+$portsFixture = @{ COM91='MI_02'; COM92='MI_03'; COM93='MI_03' }
+function Get-PnpDevice {
+    param([switch]$PresentOnly,[string]$Class)
+    foreach ($name in $portsFixture.Keys) {
+        [pscustomobject]@{ Status='OK'; FriendlyName="SAMSUNG test ($name)"; InstanceId="USB\TEST&$($portsFixture[$name])\$name" }
+    }
+}
+function Get-PnpDeviceProperty($InstanceId,$KeyName) {
+    $name = ($InstanceId -split '\\')[-1]
+    if (!$portsFixture.ContainsKey($name)) { return }
+    $data = if ($KeyName -eq 'DEVPKEY_Device_HardwareIds') { "USB\DiagSerd&$($portsFixture[$name])" }
+        elseif ($name -eq 'COM93') { 'USB\VID_04E8&PID_685D\OTHER-DEVICE' }
+        else { 'USB\VID_04E8&PID_685D\TEST-DEVICE' }
+    [pscustomobject]@{Data=$data}
+}
+foreach ($verb in 'Check','Backup','Apply','Restore') {
+    $iface = Get-TwDiagInterface $fe $verb
+    $expected = if ($verb -in 'Check','Backup') { 'COM92' } else { 'COM91' }
+    Assert-True ((Resolve-TwPort 'TEST-DEVICE' '' -Interface $iface) -eq $expected) "S20 FE $verb"
+}
+foreach ($other in @(@{Model='SM-G781B';CSC='XYZ'},@{Model='SM-S9160';CSC='BRI'})) {
+    Assert-True ((Get-TwDiagInterface $other Check) -ceq 'MI_02') 'Keep other models and CSCs unchanged'
+}
+Assert-Rejected { Resolve-TwPort 'TEST-DEVICE' COM91 -Interface MI_03 } '唯一配對'
+Assert-Rejected { Resolve-TwPort 'TEST-DEVICE' COM93 -Interface MI_03 } '唯一配對'
+Assert-Rejected { Resolve-TwPort 'TEST-DEVICE' COM92 } '唯一配對'
+$portsFixture.COM94='MI_03'
+Assert-Rejected { Resolve-TwPort 'TEST-DEVICE' '' -Interface MI_03 } '唯一配對'
+$portsFixture.Remove('COM94')
+$portsFixture.Remove('COM92')
+Assert-Rejected { Resolve-TwPort 'TEST-DEVICE' '' -Interface MI_03 } '唯一配對'
+function Open-TwPort([string]$Name,[bool]$Writable) {
+    if ($Name -ne 'COM91' -or $Writable) { throw 'Unexpected port or write access' }
+    throw [InvalidOperationException]::new('Device rejected Hello (0x13).')
+}
+Assert-Rejected { Get-TwSnapshot 'COM91' -AllowMissing } '拒絕 EFS 交握（Hello 0x13）'
+Assert-Rejected { Get-TwSnapshot 'COM90' -AllowMissing } 'Unexpected port'
+Write-Host 'PASS S20 FE MI_03 read-only pairing, serial isolation, ambiguity and EFS negotiation errors'

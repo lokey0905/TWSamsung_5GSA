@@ -1,8 +1,10 @@
 # 5G SA 實測紀錄
 
-[回到支援機型與韌體表](README.md#支援機型) · [S23+ 首次註冊 5G SA](#s23-首次註冊-5g-sa) · [S23 Ultra 首次註冊 5G SA](#s23-ultra-首次註冊-5g-sa) · [S23 Ultra 兩輪測試](#s23-ultra-兩輪測試) · [換卡覆寫與 SA 註冊](#換卡覆寫與-sa-註冊) · [S21 Ultra 5G SA](#s21-ultra-首次確認-5g-sa) · [S21+ 5G SA](#s21-首次確認-5g-sa) · [S21 標準版](#s21-標準版接入-5g-sa) · [S21 FE 5G SA](#s21-fe-首次確認-5g-sa) · [S21 FE 重插 SIM](#s21-fe-換卡刷新與重插-sim) · [S21 系列](#s21-系列唯讀檢查) · [S20 FE 5G](#s20-fe-5g-原廠-sa-註冊與數據回落) · [Z Flip3 5G](#z-flip3-5g-插卡複核) · [A 系列](#a-系列唯讀檢查)
+[回到支援機型與韌體表](README.md#支援機型) · [S23+ 首次註冊 5G SA](#s23-首次註冊-5g-sa) · [S23 Ultra 首次註冊 5G SA](#s23-ultra-首次註冊-5g-sa) · [S23 Ultra 兩輪測試](#s23-ultra-兩輪測試) · [換卡覆寫與 SA 註冊](#換卡覆寫與-sa-註冊) · [S21 Ultra 5G SA](#s21-ultra-首次確認-5g-sa) · [S21+ 5G SA](#s21-首次確認-5g-sa) · [S21 標準版](#s21-標準版接入-5g-sa) · [S21 FE 5G SA](#s21-fe-首次確認-5g-sa) · [S21 FE 重插 SIM](#s21-fe-換卡刷新與重插-sim) · [S21 系列](#s21-系列唯讀檢查) · [S20 FE 5G](#s20-fe-5g-原廠-sa-註冊與數據回落) · [Z Flip3 5G](#z-flip3-5g-插卡複核) · [A52s 5G](#a52s-5g-原廠接入-sa) · [A52 5G](#a52-5g-修改-b-類政策後接入-sa) · [A 系列唯讀檢查](#a-系列唯讀檢查)
 
-**2026-12-22，台版 Galaxy S23 Ultra、S23+、S21 Ultra、S21+、S21、S21 FE 和 S20 FE 均確認接入中華電信 5G SA。** 七款的預設數據卡都曾註冊 `PS/WWAN HOME / NR`。S23 Ultra 和 S23+ 使用同一張中華電信 SUCI 卡，兩款均確認 n78 主通道。[S21 Ultra](#s21-ultra-首次確認-5g-sa) 和 [S21+](#s21-首次確認-5g-sa) 各有 6 次 SA 取樣。[S21 標準版](#s21-標準版接入-5g-sa) 兩次接入後均退回 LTE。[S21 FE](#s21-fe-首次確認-5g-sa) 修改 B 類共用清單後曾接入 SA，退回 LTE 後再度接入。[S20 FE](#s20-fe-5g-原廠-sa-註冊與數據回落) 使用原廠政策，曾在 NR 建立數據連線，隨後回落 LTE。
+**截至 2026-12-22，九款台版 Galaxy 已確認接入中華電信 5G SA。** 各款的預設數據卡都曾註冊 `PS/WWAN HOME / NR`。
+
+S23 Ultra 和 S23+ 使用同一張中華電信 SUCI 卡，兩款均確認 n78 主通道。[S21 Ultra](#s21-ultra-首次確認-5g-sa) 和 [S21+](#s21-首次確認-5g-sa) 各有 6 次 SA 取樣。[S21 標準版](#s21-標準版接入-5g-sa) 兩次接入後均退回 LTE。[S21 FE](#s21-fe-首次確認-5g-sa) 修改 B 類共用清單後曾接入 SA，退回 LTE 後再度接入。[S20 FE](#s20-fe-5g-原廠-sa-註冊與數據回落) 使用原廠政策，曾在 NR 建立數據連線，隨後回落 LTE。[A52s 5G](#a52s-5g-原廠接入-sa) 使用原廠政策，連續 6 次取樣均註冊 SA，主通道均為 NR。[A52 5G](#a52-5g-修改-b-類政策後接入-sa) 修改 B 類政策後三次接入 SA，隨後均回落 LTE。
 
 > [!NOTE]
 > 以上結果限於該次測試。其他地點可能尚未部署 SA，手機仍可能連上 NSA 或 4G。可用[同地對照測試](#後續驗證方式)核對當時的涵蓋情況。
@@ -22,9 +24,10 @@
 | S21+ | SIM 與所在地 MCC 均為 466 | `rf_bands base="hardware"` | `true` | 12 月 18 日無卡時，六份政策與 S21 相同。12 月 22 日[確認接入 SA](#s21-首次確認-5g-sa)，6 次取樣均為 `HOME / NR` |
 | S21 | SIM 與所在地 MCC 均為 466 | `rf_bands base="hardware"` | `true` | 12 月 22 日[兩次接入 SA](#s21-標準版接入-5g-sa) 後均退回 LTE。連續 39 次取樣中有 4 次 `HOME / NR` |
 | S21 FE 5G | 所在地 MCC 466 走預設分支 | SA 清單為空，保留 NSA | `true` | 只改 B 類 SA 清單後[首次接入 SA](#s21-fe-首次確認-5g-sa)。之後關閉刷新，[重插 SIM](#s21-fe-換卡刷新與重插-sim) 仍保留兩項修改，再次接入 SA |
-| S20 FE 5G | 依 `group_is 26` 與 SIM 身分分流，實際群組未確認 | 原廠實測可接入 SA | `true` | [多次註冊 `HOME / NR`](#s20-fe-5g-原廠-sa-註冊與數據回落)，一般上網連線曾在 NR 建立，隨後回落 LTE |
+| S20 FE 5G（Android 13） | 依 `group_is 26` 與 SIM 身分分流，實際群組未確認 | 原廠實測可接入 SA | `true` | [多次註冊 `HOME / NR`](#s20-fe-5g-原廠-sa-註冊與數據回落)，一般上網連線曾在 NR 建立，隨後回落 LTE |
 | Z Flip3 5G | 所在地 MCC 466 走預設分支 | SA 清單為空，保留 NSA | `true` | 插卡後讀到電信商政策，六次數據註冊均為 `HOME / LTE` |
-| A52 5G | 所在地 MCC 466 走預設分支 | SA 清單為空，保留 NSA | `true` | Android 14 插卡後讀到與 Android 13 相同的電信商政策，六次取樣均為 `HOME / LTE` |
+| A52s 5G | 中華電信 SIM 在台灣走預設分支 | `rf_bands base="hardware"` | `true` | 原廠政策下由 LTE 轉為 SA，[連續 6 次均為 `HOME / NR`](#a52s-5g-原廠接入-sa) |
+| A52 5G | 所在地 MCC 466 走第 3 分支 | SA 清單為空，保留 NSA | `true` | Android 14 原廠六次均為 LTE。修改後[三次註冊 SA](#a52-5g-修改-b-類政策後接入-sa)，重開機後兩項修改均保留 |
 | A42 5G | 台灣適用 ROW 通用政策，預設數據卡 | 以硬體頻段為基準，保留 SA | `true` | 插卡後兩次讀到與 ROW 相同的政策，六次取樣均為 `HOME / LTE` |
 | A32 5G | 尚未取得 MTK 政策 | 未確認 | 未確認 | 插卡後六次取樣均為 `HOME / LTE`，未見 SA 註冊 |
 
@@ -73,11 +76,11 @@
 | 5 份 | Z Flip3、A52（Android 13、Android 14 插卡）、A42 插卡 |
 | 4 份 | A52（Android 14 無卡） |
 
-本節僅使用既有備份和模擬連線。另見 [S21 FE 單次實機寫入](#s21-fe-首次確認-5g-sa)。
+本節僅使用既有備份和模擬連線。實機寫入另見 [S21 FE 單次測試](#s21-fe-首次確認-5g-sa)與 [A52 5G 主腳本測試](#a52-5g-修改-b-類政策後接入-sa)。
 
 ### 依兩份 XML 判斷與寫回
 
-- **已知組合**　實機寫入流程只核對 `carrier_policy.xml` 與 `policies.xml`。兩支 A52 的兩個目標檔分別相同，雖然 AP、CP 和 `generic_band_restrictions.xml` 不同，Android 13 和 14 都通過模擬裝置的套用與還原。兩支均尚未實機寫入。
+- **已知組合**　實機寫入流程只核對 `carrier_policy.xml` 與 `policies.xml`。兩支 A52 的兩個目標檔分別相同，雖然 AP、CP 和 `generic_band_restrictions.xml` 不同，Android 13 和 14 都通過模擬裝置的套用與還原。其中僅 [Android 14 的 A52](#a52-5g-修改-b-類政策後接入-sa) 完成實機寫入。
 - **新組合**　用合成 A、B 類 XML 測試 UTF-8 BOM、中文註解、CRLF、單項修改與部分還原。另在既有備份加註解改變雜湊和位置，模擬傳輸仍可依新偏移修補兩項，再從原始備份逐位元組還原。重複節點、未知台灣分支、無效載入項或不符的備份均遭拒絕。
 - **預覽與確認**　[模擬手機測試](tests/Preview.Tests.ps1) 驗證缺少預覽碼、範圍或內容改變、使用者取消時均未寫入。確認後才備份、套用並讀回，還原另用新預覽碼。這些測試未連接實機，無法推論其他韌體的 SA 註冊結果。
 
@@ -109,7 +112,7 @@
 | Z Flip3 | 1,779 | 784 |
 | A52 5G（Android 14、13） | 1,685 | 442 |
 
-五組模擬傳輸均確認 `refresh_on_sim_change` 等長寫入 8 位元組，其中 6 個位置不同。還原兩項後，每份檔案都與原廠備份逐位元組相同。S21 FE 另比對了[實機寫入前後的備份](#s21-fe-換卡刷新與重插-sim)，只還原刷新即可回到僅啟用 SA 的狀態。其他 B 類機型尚未實機寫入。
+五組模擬傳輸均確認 `refresh_on_sim_change` 等長寫入 8 位元組，其中 6 個位置不同。還原兩項後，每份檔案都與原廠備份逐位元組相同。S21 FE 另比對了[實機寫入前後的備份](#s21-fe-換卡刷新與重插-sim)，只還原刷新即可回到僅啟用 SA 的狀態。A52 5G（Android 14）也已實機寫入兩項，尚未實機還原。S23 FE、Z Flip3 和 Android 13 的 A52 仍僅完成離線驗證。
 
 ## S23 Ultra 兩輪測試
 
@@ -239,6 +242,8 @@ S21+ 採用 12 月 18 日 17:40 讀取的台版 `SM-G9960`（AP `G9960ZHUBHYD9`�
 
 ## S20 FE 5G 原廠 SA 註冊與數據回落
 
+### Android 13 / One UI 5.1
+
 **12 月 22 日，S20 FE 5G 未修改基頻政策即多次註冊 `PS/WWAN HOME / NR`。** 一般上網連線曾在 NR 建立，但手機反覆回到 LTE。測試者回報開發人員選項的 `5G network mode` 已選 `SA mode`。
 
 台版 `SM-G781B` / BRI，Android 13 / One UI 5.1，AP、CP 均為 `G781BXXSIHYJ1`。中華電信 `46692` 位於 SIM 1，為預設及使用中的數據卡，SIM 2 無卡。下表比對同一張卡的系統註冊紀錄、數據開關與連線事件。
@@ -250,12 +255,41 @@ S21+ 採用 12 月 18 日 17:40 讀取的台版 `SM-G9960`（AP `G9960ZHUBHYD9`�
 | 11:45:10 → 11:45:12 | 開啟行動數據，11:45:11 一般上網連線在 NR 回報 `CONNECTED`，約 1.3 秒後註冊回到 LTE。 |
 | 11:47:20 → 11:47:35 | 再次關閉行動數據，11:47:29 註冊 NR，11:47:31 就回到 LTE，直到 11:47:35 才重新開啟行動數據。 |
 | 11:51:01–11:51:07 | 行動數據開啟，5 次取樣均為 `HOME / LTE`。畫面類型為 `NR_NSA`，實體通道只見 LTE 主通道，未確認 NR 副通道。 |
+| 20:37:30–20:41:26 | radio 日誌記錄 7 次 `PS/WWAN HOME / NR`，每次主通道都切到 NR，約 1.2 至 7.9 秒後回到 LTE。最後一次從 20:41:18.251 持續至 20:41:26.120。 |
+| 20:43:09–20:44:06 | 行動數據開啟。17 次比對中，15 次讀到前景監測 App 顯示 `4G LTE`，另 2 次無法讀到網路文字。每次讀取前後均為 `HOME / LTE`、LTE 主通道，Android 顯示標記為 `NR_NSA`。 |
+
+**顯示與註冊**　前一段確認手機確實短暫接入 SA 並回落。後一段未見 App 持續顯示 SA。兩段觀察時間不同，無法判斷前一段切換時 App 是否延遲更新。
 
 **一般上網與 IMS**　11:37:03、11:44:26、11:47:54 三次取樣都顯示 IMS 已在 NR 建立連線，一般上網連線（`default`）則回報 `DISCONNECTED / NAS_SIGNALLING`，約一秒後轉回 LTE。行動數據關閉期間也曾回落，現有紀錄無法判定根因。這些紀錄只確認連線狀態，未驗證實際上網流量或通話。
 
 **原廠政策**　`MI_02` 拒絕 EFS 交握，改用同機的 `MI_03` 唯讀核對。無卡及插卡後各讀兩次，四份可讀 XML 的 SHA-256 均未變，僅憑檔案內容無法確認是否重新載入。`pre.xml` 與 `disable_sa_ndds.xml` 均查無檔案。`policies.xml` 載入 `carrier_policy.xml` 的 `refresh_on_sim_change` 維持 `true`。
 
-`carrier_policy.xml` 第 56–80 行依群組與 SIM 身分分流。以中華電信卡在台灣為例，群組 26 會選用 `rf_bands_non_jio`（SA 為 `none`），其他群組採用 `hardware`。實際基頻群組未確認。[支援機型表](README.md#支援機型) 依原廠實測列為 C 類（無需修改）。主腳本目前只配對 `MI_02`，其解析器對這份巢狀條件回報 `Unknown`。
+`carrier_policy.xml` 第 56–80 行依群組與 SIM 身分分流。以中華電信卡在台灣為例，群組 26 會選用 `rf_bands_non_jio`（SA 為 `none`），其他群組採用 `hardware`。實際基頻群組未確認。[支援機型表](README.md#支援機型) 依原廠實測列為 C 類（無需修改）。這版 XML 的判讀仍需實際群組，工具因此會顯示待確認。新版選單的 `MI_03` 自動配對已在 Android 12 驗證，尚未以 Android 13 實機複測。
+
+### Android 12 / One UI 4.0
+
+2026-12-22，台版 `SM-G781B` / BRI，AP `G781BXXU4DUL9`、CP `G781BXXU4DUL7`。中華電信（`46692`）位於 SIM 1，SIM 2 無卡。全程唯讀。
+
+| 時間 | SIM 1 實測結果 |
+|---|---|
+| 20:15:39 | `PS/WWAN HOME / LTE`。同一支手機有兩個 Samsung DiagSerd 介面。 |
+| 20:16:15 | `PS/WWAN HOME / NR`。透過 `MI_03` 成功讀取四份政策。 |
+| 20:16:40–20:16:59 | 行動數據關閉，連續 6 次均為 `HOME / NR`，主通道為 NR。 |
+| 20:17:03–20:17:14 | 行動數據仍關閉，接續 4 次均為 `HOME / LTE`，主通道為 LTE。 |
+
+**SIM 卡狀態與實際註冊**　同一張卡有兩種不同的變化。數據註冊與主通道都曾從 NR 回到 LTE。另有一段時間，手機維持 LTE 主通道，只有頁面上的「行動數據網路類型」在 `NR NSA` 與 `LTE` 之間切換。
+
+| 台灣時間 | SIM 1 的註冊與顯示紀錄 |
+|---|---|
+| 20:15:50–20:17:00 | radio 日誌記錄約 70 秒的 `HOME / NR`。20:15:50 起 Android 同時回報 `network=NR`、`override=NR_NSA`，約 8.5 秒後顯示標記才改成 `NONE`。20:17:00 數據註冊回到 LTE。 |
+| 20:19:51–20:19:53、20:20:16–20:20:18 | 兩次約 2 秒的 `HOME / NR`，均回報 `mIsNrSA=true` 後回落 LTE。兩次短暫註冊期間都曾出現 `override=NR_NSA`。 |
+| 20:29:12–20:29:56 | 直接讀取「SIM 卡狀態」共 13 次，11 次顯示 `NR NSA`，2 次顯示 `LTE`。每次讀取前後均為 `PS/WWAN HOME / LTE`，僅見 LTE 實體通道。 |
+
+[Android 的 NR_NSA 顯示規則](https://developer.android.com/reference/android/telephony/TelephonyDisplayInfo#OVERRIDE_NETWORK_TYPE_NR_NSA)允許手機在 LTE 網路具備雙連線能力時顯示 NSA，即使當下沒有 NR 副通道。先前三段 SA 註冊期間沒有同步讀到 One UI 頁面，無法確認當時頁面顯示的文字。回落原因尚未確認，也未驗證 SA 上網。
+
+**診斷介面**　原選單配對到 `MI_02` 時收到 `Device rejected Hello (0x13)`。新版 `Start.cmd` 實機執行 `Check` 已自動配對同機的 `MI_03`。此選擇只適用於台版 `SM-G781B` 的檢查和備份，不改變啟用及還原流程。
+
+**原廠政策**　`carrier_policy.xml`（748 位元組）直接以 `initial` 的 `rf_bands base="hardware"` 允許 SA，歸為 C 類。`policies.xml`（1,565 位元組）的換卡刷新為 `true`，檔案未匹配已知版本，因此表格顯示 `Unknown`。另讀到 `generic_band_restrictions.xml` 與 `lte_feature_restrictions.xml`，未讀到 `pre.xml` 和 `disable_sa_ndds.xml`。
 
 ## Z Flip3 5G 插卡複核
 
@@ -273,11 +307,46 @@ S21+ 採用 12 月 18 日 17:40 讀取的台版 `SM-G9960`（AP `G9960ZHUBHYD9`�
 
 `policies.xml` 第 13 行要求換卡刷新。這次確認插卡後可以讀到電信商政策，尚無法確定檔案來源、寫入時間或基頻實際採用的分支。
 
+## A52s 5G 原廠接入 SA
+
+**台版 A52s 5G 使用原廠政策即確認註冊 SA，無需修改。** 本次僅唯讀檢查，未變更手機設定或寫入 EFS。
+
+測試機為 `SM-A528B` / BRI，Android 14 / One UI 6.1，AP、CP 均為 `A528BZTSBGYI3`。行動數據已開啟，中華電信（`46692`）單卡插在 SIM 1，為預設及使用中的數據卡。
+
+| 2026-12-22 台灣時間 | 實機觀察 |
+|---|---|
+| 初次檢查 | SIM 1 顯示 `PS/WWAN HOME / LTE`，後續轉為 `HOME / NR`。 |
+| 18:31:14–18:31:26 | 連續 6 次取樣均為 `PS/WWAN HOME / NR`，主通道均為 `PrimaryServing / NR`。 |
+| 18:31:49 | SIM 1 仍為 `HOME / NR`。PS 註冊資料回報 `mBands=[1]`（n1）、NR-ARFCN `432030`。主通道仍為 NR，通道本身的頻段欄位為 `mBand=0`。 |
+
+**數據連線**　最後複核時，兩筆 WWAN 數據連線均顯示 `CONNECTED`，網路類型仍列為 LTE。此次確認了 SA 註冊及 NR 主通道，未驗證實際上網流量經過的網路。
+
+**政策判讀**　兩次讀取的六份 XML 逐位元組一致。`policies.xml` 載入 `carrier_policy.xml` 的 `refresh_on_sim_change` 維持 `true`。`carrier_policy.xml`（1,882 位元組）在 `initial` 將 `rf_bands` 與 `rat_capability` 設為 `hardware`。第一個分支要求群組 26、所在地為印度（MCC 404 或 405）且使用 Jio SIM。中華電信 SIM 在台灣不符合後兩項，無論實際群組為何，都走第二個分支，沿用硬體頻段，歸為 C 類。
+
+測試當時的腳本無法解析 `all_of` 裡的 `group_is`，也要求分支重複指定 `rat_capability`，因此政策顯示 `Unknown`。實際註冊結果由同一張數據卡的 PS/WWAN 紀錄獨立確認。
+
+**新版離線驗證**　[分支測試](tests/PolicyRoutes.Tests.ps1) 以相同結構的合成 XML 重現舊版問題。新版可判為 `[C / case 2]`，檔案狀態顯示 `Allowed`，僅提供檢查與備份。若必須知道實際群組才能選出分支，仍顯示 `Unknown`。
+
+## A52 5G 修改 B 類政策後接入 SA
+
+**2026-12-22，台版 A52 5G（`SM-A5260` / BRI）三次註冊中華電信 5G SA，隨後均回落 LTE。** 測試機為 Android 14 / One UI 6.1，AP、CP 均為 `A5260ZHSCGYC1`。中華電信 SUCI 卡（`46692`）位於 SIM 1，為預設及使用中的數據卡，SIM 2 無卡。
+
+| 時間 | 實機觀察 |
+|---|---|
+| 18:58:55 | 備份五份原廠政策。台灣適用第 3 分支 `rf_bands_no_SA_roam`，SA 為 `none`，NSA 為 `hardware`。 |
+| 19:00:19 | 主腳本完成 `Apply` 並回報 `ALL VERIFIED`。SA 由 `none` 改成 `hardware`，換卡刷新由 `true` 改成 `false`，NSA 維持 `hardware`。 |
+| 19:09:37–19:09:48 | 重開機後，SIM 1 從 LTE 轉為 `PS/WWAN HOME / NR`，並回報 `mIsNrSA=true`，約 11 秒後回到 LTE。 |
+| 19:12:26–19:12:35 | 第二次註冊 SA，約 9 秒後回到 LTE。 |
+| 19:12:47 | 唯讀複核 EFS，兩份目標檔與寫入後的備份逐位元組相同，三份輔助檔也與原廠備份一致。此時為 `HOME / LTE`。 |
+| 19:13:09–19:13:39 | 第三次註冊 SA，約 30 秒後回到 LTE。19:13:36 的即時取樣確認 `PS/WWAN HOME / NR`，主通道為 NR。 |
+
+三段時間取自手機的 radio 日誌，另以一般 ADB 核對即時註冊。這支手機已有 `su`，本次用於唯讀查詢日誌，主腳本透過 USB DIAG 寫入。三次轉換的註冊紀錄均為 `rejectCause=0`，回落原因尚未確認。此結果只適用於 Android 14 這支測試機，尚未實機還原。Android 13 的結果見下方[原廠唯讀檢查](#a-系列唯讀檢查)。
+
 ## A 系列唯讀檢查
 
-A 系列三款機型均以主腳本以外的工具唯讀檢查，未寫入基頻政策，也未觀察到 SA 註冊。僅在核對 A52 5G（Android 13）與 A42 5G 的原廠韌體時使用既有的 Root 權限。
+下列 A52 5G、A42 5G 和 A32 5G 的初次檢查均使用主腳本以外的工具，未寫入基頻政策，也未觀察到 SA 註冊。僅在核對 A52 5G（Android 13）與 A42 5G 的原廠韌體時使用既有的 Root 權限。
 
-**A52 5G（`SM-A5260` / BRI）**　兩支手機的 `carrier_policy.xml` 逐位元組相同（3,032 位元組）。[支援機型表](README.md#支援機型) 列出 Android 14 的測試版本。
+**A52 5G（`SM-A5260` / BRI）**　兩支手機的原廠 `carrier_policy.xml` 逐位元組相同（3,032 位元組）。[支援機型表](README.md#支援機型) 列出 Android 14 的測試版本。下表保留修改前的觀察，另見[啟用後的結果](#a52-5g-修改-b-類政策後接入-sa)。
 
 | 測試日期 | Android / One UI | AP | 中華電信 SUCI 卡 | PS/WWAN 數據註冊 |
 |---|---|---|---|---|

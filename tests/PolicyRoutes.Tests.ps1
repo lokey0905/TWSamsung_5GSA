@@ -4,6 +4,7 @@ param([string]$BDirectory)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path (Split-Path $PSScriptRoot -Parent) 'src/Policy.ps1')
+. (Join-Path (Split-Path $PSScriptRoot -Parent) 'src/Report.ps1')
 
 # 沒有手機備份時，也檢查所有已支援的 A、B 類政策均能配對換卡刷新規則。
 foreach ($key in $TwProfiles.Keys) {
@@ -45,6 +46,74 @@ Assert-SampleRoute 'TW changed, fallback unchanged' $trial A hardware 1
 Assert-SampleRoute 'TW SIM and location before fallback' $c C hardware 1
 Assert-SampleRoute 'ROW hardware without select' $row C hardware 0
 
+# A52s 的 ROW 結構。群組值來自基頻，台灣所在地和中華電信卡即可排除印度分支。
+$group = '<group_is> 26 </group_is>'
+$india = '<mcc_list name="india_mccs">404 405</mcc_list>'
+$jio = '<plmn_list name="jio_ind_plmns">405-840 405-854</plmn_list>'
+$gate = "<all_of>$group<location_mcc_in list='india_mccs'/><imsi_plmn_in list='jio_ind_plmns'/></all_of>"
+$hardwareRat = '<rat_capability base="hardware"/>'
+$useHardware = '<rf_bands base="hardware"/>'
+$a52s = @"
+<policy>
+  <initial>
+    $useHardware$hardwareRat
+    <boolean_define name="carrier:dss_is_enabled" initial="true"/>
+    $india$jio
+    <rf_band_list name="rf_bands_jio"><nr5g_sa_bands base="hardware"/><nr5g_nsa_bands base="none"/></rf_band_list>
+  </initial>
+  <if><any_of><not><phone_operating_mode>ONLINE</phone_operating_mode></not><not><have_location/></not></any_of><then><stop/></then></if>
+  <svc_mode>FULL</svc_mode>
+  <select>
+    <case>$gate<then><rf_bands list="rf_bands_jio"/></then></case>
+    <case><true/><then>$useHardware</then></case>
+  </select>
+</policy>
+"@
+Assert-SampleRoute 'A52s Jio excluded, inherit initial RAT' $a52s C hardware 2
+Assert-SampleRoute 'foreign SIM filter alone excludes Jio' ($a52s.Replace('404 405','466')) C hardware 2
+Assert-SampleRoute 'location alone excludes Jio' ($a52s.Replace('405-840','466-92')) C hardware 2
+Assert-SampleRoute 'group still decisive' ($a52s.Replace('404 405','466').Replace('405-840','466-92')) Unknown
+Assert-SampleRoute 'group alone' ($a52s.Replace($gate,$group)) Unknown
+Assert-SampleRoute 'negated group remains unknown' ($a52s.Replace($gate,"<not>$group</not>")) Unknown
+Assert-SampleRoute 'disjunction remains unknown' ($a52s.Replace('all_of','any_of')) Unknown
+$direct = $a52s.Replace('<rf_bands list="rf_bands_jio"/>',$useHardware)
+Assert-SampleRoute 'unknown AND false under NOT' ($direct.Replace($gate,"<not>$gate</not>")) C hardware 1
+Assert-SampleRoute 'unknown OR true' ($direct.Replace($gate,"<any_of>$group<true/></any_of>")) C hardware 1
+foreach ($bad in '<group_is/>','<group_is>x</group_is>','<group_is a="1">26</group_is>',
+        '<group_is><value>26</value></group_is>','bad text','<unknown/>') {
+    Assert-SampleRoute "invalid group condition $bad" ($a52s.Replace($group,$bad)) Unknown
+}
+foreach ($bad in '',"$hardwareRat$hardwareRat",'<rat_capability base="none"/>','<rat_capability base="hardware">text</rat_capability>',
+        '<rat_capability base="hardware"><exclude>5G</exclude></rat_capability>',"$hardwareRat<rat_capability_if/>") {
+    Assert-SampleRoute "invalid inherited RAT $bad" ($a52s.Replace($hardwareRat,$bad)) Unknown
+}
+Assert-SampleRoute 'explicit deny overrides initial RAT' ($a52s.Replace('<true/><then>','<true/><then><rat_capability base="none"/>')) Unknown
+$explicit = $a52s.Replace('<true/><then>',"<true/><then>$hardwareRat")
+Assert-SampleRoute 'explicit RAT with group' $explicit C hardware 2
+Assert-SampleRoute 'text in hardware RAT' ($explicit.Replace($hardwareRat,'<rat_capability base="hardware">bad</rat_capability>')) Unknown
+Assert-SampleRoute 'group with conditional RAT override' ($explicit.Replace('</initial>','<rat_capability_if/></initial>')) Unknown
+Assert-SampleRoute 'group exclusion cannot enable B writes' ($a52s.Replace('</initial>',"$shared</initial>").Replace("<case><true/><then>$useHardware</then></case>",$fallback)) Unknown
+Assert-SampleRoute 'inherited RAT cannot enable A writes' ($a.Replace('<initial>',"<initial>$hardwareRat").Replace($rat,'')) Unknown
+$a52sFiles = @{
+    'carrier_policy.xml' = [Text.Encoding]::UTF8.GetBytes($a52s)
+    'policies.xml' = [Text.Encoding]::UTF8.GetBytes('<policy_list><policy file="/policyman/carrier_policy.xml" execute_for="subs" load_for="subs" refresh_on_sim_change="true" /></policy_list>')
+}
+$carrierRow = Get-TwStates $a52sFiles | Where-Object File -ceq 'carrier_policy.xml'
+$display = Show-TwPolicyReport -Files $a52sFiles -Action Check -Offline *>&1 | Out-String
+if ($display -notmatch '已允許 SA（C 類，無需修改）' -or $display -notmatch 'case 2 / rf_bands / base=hardware' -or
+    $display -match '下一步|修改影響|已註冊|已知樣本') { throw 'C policy display' }
+if ($carrierRow.State -cne 'Allowed' -or $carrierRow.Value -cne 'hardware' -or (Get-TwProfileName $a52sFiles)) {
+    throw 'C must display the hardware policy without assigning a writable profile'
+}
+foreach ($verb in 'Apply','Restore') {
+    foreach ($scope in 'Both','SA','Refresh') {
+        try { $null = Get-TwPlan $a52sFiles $verb $scope }
+        catch { if ($_.Exception.Message -notmatch '^C 類.*無需修改') { throw }; continue }
+        throw "Unexpected A52s $verb $scope"
+    }
+}
+'PASS A52s class C: decisive MCC/PLMN, unknown groups, inherited RAT and read-only plans.'
+
 # 有列出 466，卻沒有台灣優先分支。第一個條件僅適用 460。
 $homeList = '<mcc_list name="home_mccs">460</mcc_list>'
 $other = $allow.Replace('tw_mccs','home_mccs')
@@ -67,10 +136,11 @@ $fixture = @{}
 foreach ($name in $TwFiles) { $fixture[$name] = [Text.Encoding]::UTF8.GetBytes('<policy/>') }
 foreach ($sample in @($a, $trial, $b, $c, $row)) {
     $fixture['carrier_policy.xml'] = [Text.Encoding]::UTF8.GetBytes($sample)
+    $reason = if ($sample -in @($c,$row)) { '^C 類.*無需修改' } else { '未驗證|新組合還原需要' }
     foreach ($verb in 'Apply','Restore') {
         try { $null = Get-TwPlan -Files $fixture -Action $verb -Scope SA }
         catch {
-            if ($_.Exception.Message -notmatch '未驗證|新組合還原需要') { throw }
+            if ($_.Exception.Message -notmatch $reason) { throw }
             continue
         }
         throw "Unexpected $verb for an unverified sample"
@@ -123,6 +193,17 @@ if ($BDirectory) {
         }
     }
     $profile = Get-TwProfileName $original
+    if ($profile) {
+        $stockDisplay = Show-TwPolicyReport -Files $original -Action Check -SimState 'LOADED,ABSENT' *>&1 | Out-String
+        if ($stockDisplay -notmatch '受限（B 類，跨區共用）' -or $stockDisplay -notmatch '其他地區的漫遊' -or
+            $stockDisplay -notmatch "case $cases / rf_bands_no_SA_roam / base=none" -or
+            $stockDisplay -notmatch "$profile 已知樣本" -or $stockDisplay -notmatch '只處理 5G SA') { throw 'B policy display' }
+        $noSim = Show-TwPolicyReport -Files $original -Action Check -SimState 'ABSENT,ABSENT' *>&1 | Out-String
+        if ($noSim -notmatch '插入卡槽 1' -or $noSim -match '只處理 5G SA') { throw 'No SIM hint' }
+        $changedDisplay = Show-TwPolicyReport -Files (Get-TwPlan $original Apply Both).After -Action Check -Offline *>&1 | Out-String
+        if ($changedDisplay -notmatch '已允許 SA（B 類，跨區共用）' -or $changedDisplay -notmatch '已關閉（false）' -or
+            $changedDisplay -match '受限|已註冊|下一步') { throw 'Changed B policy display' }
+    }
     Assert-BBlocked @{$carrier=$before}
     if (!$profile) {
         Assert-BBlocked $original

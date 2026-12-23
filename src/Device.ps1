@@ -24,7 +24,16 @@ function Resolve-TwAdb([string]$Adb,[string]$Serial) {
     [pscustomobject]@{ Exe=$exe; Serial=$ids[0] }
 }
 
-function Resolve-TwPort([string]$Serial,[string]$Port) {
+# 台版 S20 FE 的兩個 DiagSerd 介面中，僅 MI_03 已實測可讀 EFS。
+# 依型號與操作選定介面，不按 COM 編號猜測，也不在失敗後輪詢其他埠。
+function Get-TwDiagInterface($State,[string]$Action) {
+    if ($Action -in 'Check','Backup' -and $State.Model -ceq 'SM-G781B' -and $State.CSC -ceq 'BRI') {
+        return 'MI_03'
+    }
+    return 'MI_02'
+}
+
+function Resolve-TwPort([string]$Serial,[string]$Port,[ValidateSet('MI_02','MI_03')][string]$Interface='MI_02') {
     # Get-PnpDeviceProperty 只讀取，但支援 ShouldProcess。避免主腳本的 -WhatIf 讓查詢傳回空值。
     $query = @{ WhatIf=$false; Confirm=$false }
     $ports = @(Get-PnpDevice -PresentOnly -Class Ports | Where-Object {
@@ -34,8 +43,10 @@ function Resolve-TwPort([string]$Serial,[string]$Port) {
         $number = [regex]::Match($dev.FriendlyName,'(?i)\bCOM[0-9]+\b').Value.ToUpperInvariant()
         if (-not $number -or ($Port -and $number -ne $Port)) { continue }
         $hw = (Get-PnpDeviceProperty -InstanceId $dev.InstanceId -KeyName DEVPKEY_Device_HardwareIds @query).Data
-        if (($hw -join ' ') -notmatch 'DiagSerd' -or
-            ($dev.InstanceId+' '+($hw -join ' ')) -notmatch 'MI_02\b') { continue }
+        if (($hw -join ' ') -notmatch 'DiagSerd') { continue }
+        $interfaces = @([regex]::Matches(($dev.InstanceId+' '+($hw -join ' ')), '(?i)\bMI_[0-9a-f]{2}\b') |
+            ForEach-Object { $_.Value } | Sort-Object -Unique)
+        if ($interfaces.Count -ne 1 -or $interfaces[0] -ne $Interface) { continue }
         $id = $dev.InstanceId
         for ($i=0; $i -lt 5; $i++) {
             $parent = Get-PnpDeviceProperty -InstanceId $id -KeyName DEVPKEY_Device_Parent -ErrorAction SilentlyContinue @query
@@ -48,7 +59,7 @@ function Resolve-TwPort([string]$Serial,[string]$Port) {
         }
     })
     if ($matching.Count -ne 1) {
-        throw '無法唯一配對 USB 裝置和 Samsung DiagSerd MI_02。請確認驅動、DM + MODEM + ADB 及 COM 埠。'
+        throw "無法唯一配對 USB 裝置和 Samsung DiagSerd $Interface。請確認驅動、DM + MODEM + ADB 及 COM 埠。"
     }
     return $matching[0]
 }
@@ -233,7 +244,13 @@ function Read-TwSnapshot($Connection,[switch]$AllowMissing,[switch]$PairOnly) {
 }
 
 function Get-TwSnapshot([string]$Name,[switch]$AllowMissing,[switch]$PairOnly) {
-    $connection = Open-TwPort $Name $false
+    try { $connection = Open-TwPort $Name $false }
+    catch {
+        if ($_.Exception.GetBaseException().Message -ceq 'Device rejected Hello (0x13).') {
+            throw "診斷埠 $Name 拒絕 EFS 交握（Hello 0x13），未讀取政策。請確認此機型的診斷介面。"
+        }
+        throw
+    }
     try { Read-TwSnapshot $connection -AllowMissing:$AllowMissing -PairOnly:$PairOnly }
     finally { $connection.Dispose() }
 }
