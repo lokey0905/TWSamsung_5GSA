@@ -48,28 +48,91 @@ function Select-TwScope([string]$Verb) {
     switch (Read-TwChoice '1','2','3','0') { '1' { 'Both' } '2' { 'SA' } '3' { 'Refresh' } '0' { '' } }
 }
 
-# 傳回選到的資料夾，取消時傳回空字串。
-function Select-TwFolder([switch]$BeforeApply) {
-    $folders = @()
-    if (Test-Path -LiteralPath $TwBackupRoot) {
-        $folders = @(Get-ChildItem -LiteralPath $TwBackupRoot -Directory | Sort-Object Name -Descending | ForEach-Object {
-            $before = Join-Path $_.FullName 'before'
-            if (Test-Path -LiteralPath $before) {
-                if (!$BeforeApply -or $_.Name -match '-Apply-') { $before }
-            } elseif (!$BeforeApply) { $_.FullName }
-        } | Select-Object -First 8)
+# 清單只顯示可辨識的欄位。是否能還原，由主腳本核對檔案及手機後決定。
+function Get-TwMenuBackup([IO.DirectoryInfo]$Folder) {
+    $source = switch ($Folder.Name) {
+        'before' { 'before' }
+        'after' { 'after' }
+        'original' { 'original' }
+        default { 'Backup' }
     }
-    Write-Host ''
-    Write-Host '選擇備份資料夾（新的在前）：'
-    for ($i=0; $i -lt $folders.Count; $i++) { Write-Host "  $($i+1). $($folders[$i].Substring($TwBackupRoot.Length+1))" }
-    Write-Host '  9. 自行輸入路徑'
-    Write-Host '  0. 返回'
-    $pick = [int](Read-TwChoice (@(0..$folders.Count) + 9))
-    if ($pick -eq 0) { return '' }
-    if ($pick -ne 9) { return $folders[$pick-1] }
+    $time = $Folder.LastWriteTime
+    $model = $ap = $cp = $kind = $sa = $refresh = '未知'
+    $json = Join-Path $Folder.FullName 'backup.json'
+    $csv = Join-Path $Folder.FullName 'SHA256.csv'
+    try {
+        if ((Test-Path -LiteralPath $json -PathType Leaf) -and (Get-Item -LiteralPath $json).Length -le 65536) {
+            $info = Get-Content -LiteralPath $json -Raw -Encoding UTF8 -ErrorAction Stop |
+                ConvertFrom-Json -ErrorAction Stop | Select-Object Model,AP,CP,Kind,SA,Refresh,CreatedUtc
+            if ($info.Model -is [string] -and $info.Model -cmatch '\ASM-[A-Z][A-Z0-9]{3,7}\z') {
+                $model = $info.Model
+                $prefix = $model.Substring(3)
+                if ($info.AP -is [string] -and $info.AP -cmatch "\A$prefix[A-Z0-9]{5,15}\z") { $ap = $info.AP }
+                if ($info.CP -is [string] -and $info.CP -cmatch "\A$prefix[A-Z0-9]{5,15}\z") { $cp = $info.CP }
+            }
+            if ($info.Kind -is [string] -and $info.Kind -cin 'A','B','C') { $kind = $info.Kind }
+            if ($info.SA -is [string] -and $info.SA -cin 'hardware','none') { $sa = $info.SA }
+            if ($info.Refresh -is [string] -and $info.Refresh -cin 'true','false') { $refresh = $info.Refresh }
+            if ($info.CreatedUtc) { $time = ([DateTimeOffset]$info.CreatedUtc).LocalDateTime }
+        } elseif ((Test-Path -LiteralPath $csv -PathType Leaf) -and (Get-Item -LiteralPath $csv).Length -le 65536) {
+            $rows = Import-Csv -LiteralPath $csv -Encoding UTF8 -ErrorAction Stop
+            foreach ($row in $rows) {
+                if ($row.File -eq 'carrier_policy.xml') {
+                    if ($row.Value -cin 'hardware','hardware (舊版)','none') { $sa = $row.Value }
+                } elseif ($row.File -eq 'policies.xml' -and $row.Value -cin 'true','false') { $refresh = $row.Value }
+            }
+        }
+    } catch {
+        # 舊版或損壞的摘要不應阻礙使用者選擇其他備份。
+    }
+    [pscustomobject]@{
+        Path=$Folder.FullName; Time=$time
+        Label="$($time.ToString('yyyy-MM-dd HH:mm:ss'))  $source  $model  AP $ap  CP $cp"
+        Settings="類別 $kind  SA $sa  換卡刷新 $refresh"
+    }
+}
+
+function Get-TwMenuBackups([switch]$BeforeApply,[switch]$Offline) {
+    if (!(Test-Path -LiteralPath $TwBackupRoot -PathType Container)) { return }
+    $names = 'carrier_policy.xml','policies.xml'
+    if ($Offline) { $names += 'disable_sa_ndds.xml','generic_band_restrictions.xml','lte_feature_restrictions.xml','pre.xml' }
+    # 部分舊版在機型資料夾下另建一次操作的子目錄。
+    Get-ChildItem -LiteralPath $TwBackupRoot -Recurse -Depth 4 -File -Filter '*.xml' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -in $names } | Group-Object DirectoryName | ForEach-Object {
+            $folder = $_.Group[0].Directory
+            if (!$Offline -and $_.Count -ne 2) { return }
+            if ($BeforeApply -and ($folder.Name -ne 'before' -or $folder.Parent.Name -notmatch '-(Apply|RestoreBackup)-')) { return }
+            Get-TwMenuBackup $folder
+        } | Sort-Object Time -Descending
+}
+
+# 傳回選到的資料夾，取消時傳回空字串。
+function Select-TwFolder([switch]$BeforeApply,[switch]$Offline) {
+    $folders = @(Get-TwMenuBackups -BeforeApply:$BeforeApply -Offline:$Offline)
+    $start = 0
+    while ($true) {
+        Write-Host ''
+        Write-Host '選擇備份資料夾（新的在前，缺少備份時間時採用資料夾時間）'
+        $count = [Math]::Min(8, $folders.Count - $start)
+        for ($i=0; $i -lt $count; $i++) {
+            Write-Host "  $($i+1). $($folders[$start+$i].Label)"
+            Write-Host "     $($folders[$start+$i].Settings)"
+        }
+        $valid = @(0..$count) + 9
+        if ($start -gt 0) { Write-Host '  P. 上一頁'; $valid += 'P' }
+        if ($start+$count -lt $folders.Count) { Write-Host '  N. 下一頁'; $valid += 'N' }
+        Write-Host '  9. 自行輸入路徑'
+        Write-Host '  0. 返回'
+        $pick = Read-TwChoice $valid
+        if ($pick -eq 'P') { $start -= 8; continue }
+        if ($pick -eq 'N') { $start += 8; continue }
+        if ($pick -eq '0') { return '' }
+        if ($pick -eq '9') { break }
+        return $folders[$start + [int]$pick - 1].Path
+    }
     # 路徑保留原字元，不轉換全形字。
-    $path = "$(Read-Host '資料夾路徑')".Trim().Trim('"').TrimEnd('\')
-    if ($path -and (Test-Path -LiteralPath $path -PathType Container)) { return $path }
+    $path = "$(Read-Host '資料夾路徑')".Trim().Trim('"')
+    if ($path -and (Test-Path -LiteralPath $path -PathType Container)) { return (Get-Item -LiteralPath $path).FullName }
     Write-Host '找不到這個資料夾。' -ForegroundColor Yellow
     return ''
 }
@@ -81,9 +144,9 @@ function Invoke-TwWrite([string]$Action,[string]$Verb) {
     $options = @('-Action',$Action,'-Scope',$scope)
     if ($Action -eq 'Restore') {
         Write-Host ''
-        Write-Host '啟用時有沒有用過 16 碼預覽碼？'
-        Write-Host '  1. 沒有，或不確定'
-        Write-Host '  2. 有，選擇啟用前的備份'
+        Write-Host '要指定啟用前的原廠政策備份嗎？新 XML 組合請選 2。'
+        Write-Host '  1. 不指定，使用已知的原廠政策'
+        Write-Host '  2. 選擇首次啟用前、仍為原廠設定的 before 備份'
         Write-Host '  0. 返回'
         $source = Read-TwChoice '1','2','0'
         if ($source -eq '0') { return }
@@ -92,6 +155,12 @@ function Invoke-TwWrite([string]$Action,[string]$Verb) {
             if (!$folder) { return }
             $options += '-OriginalDirectory',$folder
         }
+    } elseif ($Action -eq 'RestoreBackup') {
+        Write-Host '請選擇同一支手機、同一版韌體的備份。只還原選取的設定，不覆蓋整份檔案。'
+        Write-Host '若會開啟 SA 或關閉換卡刷新，須符合「啟用 5G SA」的 SIM 與網路條件。'
+        $folder = Select-TwFolder
+        if (!$folder) { return }
+        $options += '-BackupDirectory',$folder
     }
     if (!(Select-TwSerial)) { return }
     $options += $serialArgs
@@ -113,7 +182,12 @@ function Invoke-TwWrite([string]$Action,[string]$Verb) {
         return
     }
     while ($true) {
-        $code = Read-TwText '輸入上方的 16 碼預覽碼（沒有顯示就直接按 Enter）'
+        if ($Action -eq 'RestoreBackup') {
+            $code = Read-TwText '從備份還原須輸入上方的 16 碼預覽碼（按 Enter 取消）'
+            if (!$code) { Write-Host '已取消，沒有修改手機。'; return }
+        } else {
+            $code = Read-TwText '輸入上方的 16 碼預覽碼（沒有顯示就直接按 Enter）'
+        }
         if (!$code) { break }
         if ($code -match '^[A-Fa-f0-9]{16}$') { $options += '-PreviewId',$code; break }
         Write-Host '  預覽碼是 16 個英數字，請重新輸入。' -ForegroundColor Yellow
@@ -128,11 +202,11 @@ function Invoke-TwWrite([string]$Action,[string]$Verb) {
 }
 
 function Show-TwOffline {
-    $folder = Select-TwFolder
+    $folder = Select-TwFolder -Offline
     if (!$folder) { return }
     while ($true) {
         Write-Host ''
-        Write-Host "離線預覽　$folder" -ForegroundColor Cyan
+        Write-Host '離線預覽' -ForegroundColor Cyan
         Write-Host '  1. 檢查政策內容'
         Write-Host '  2. 預覽啟用兩項'
         Write-Host '  3. 預覽還原兩項'
@@ -157,16 +231,18 @@ function Show-TwMenu {
         Write-Host '  1. 檢查手機（只讀取）'
         Write-Host '  2. 備份政策檔到電腦（只讀取手機）'
         Write-Host '  3. 啟用 5G SA（先預覽再確認）'
-        Write-Host '  4. 還原原廠設定（先預覽再確認）'
-        Write-Host '  5. 離線預覽備份（不連接手機）'
+        Write-Host '  4. 還原原廠政策（先預覽再確認）'
+        Write-Host '  5. 從備份還原設定（先預覽再確認）'
+        Write-Host '  6. 離線預覽備份（不連接手機）'
         Write-Host '  0. 離開'
-        $choice = Read-TwChoice '1','2','3','4','5','0'
+        $choice = Read-TwChoice '1','2','3','4','5','6','0'
         if ($choice -eq '0') { return }
         if ($choice -eq '1') { if (Select-TwSerial) { Invoke-TwMain (@('-Action','Check') + $serialArgs) } }
         if ($choice -eq '2') { if (Select-TwSerial) { Invoke-TwMain (@('-Action','Backup') + $serialArgs) } }
         if ($choice -eq '3') { Invoke-TwWrite 'Apply' '啟用' }
         if ($choice -eq '4') { Invoke-TwWrite 'Restore' '還原' }
-        if ($choice -eq '5') { Show-TwOffline }
+        if ($choice -eq '5') { Invoke-TwWrite 'RestoreBackup' '從備份還原' }
+        if ($choice -eq '6') { Show-TwOffline }
         else {
             Write-Host ''
             $null = Read-Host '按 Enter 返回選單'

@@ -88,8 +88,8 @@ function Read-TwFolder([string]$Directory, [switch]$AllowMissing, [switch]$PairO
     return $result
 }
 
-# Stock / Trial 依雜湊比對，Allowed 只表示台灣分支已允許 SA，不代表已驗證原廠檔。
-function Get-TwStates([hashtable]$Files,[switch]$PairOnly) {
+# 先依 SIM 選分支。Stock / Trial 需符合已知雜湊，Parsed 只表示能從 XML 讀出設定。
+function Get-TwStates([hashtable]$Files,[switch]$PairOnly,[string]$SimPlmn='466-92') {
     $names = if ($PairOnly) { $TwTargets } else { $TwFiles }
     foreach ($name in $names) {
         if (-not $Files.ContainsKey($name)) {
@@ -100,26 +100,27 @@ function Get-TwStates([hashtable]$Files,[switch]$PairOnly) {
         $state = 'Unknown'
         $value = '-'
         if ($name -ceq 'carrier_policy.xml') {
-            foreach ($rule in $TwCarrierRules.Values) {
-                if ($hash -ceq $rule.StockHash) { $state='Stock'; $value='none' }
-                if ($hash -ceq $rule.TrialHash) { $state='Trial'; $value='hardware' }
-            }
-            if ($hash -ceq $TwLegacy.TrialHash) { $state='Trial'; $value='hardware (舊版)' }
-            if ($state -ceq 'Unknown' -and (Get-TwPolicyRoute $Files).Kind -ceq 'C') {
-                $state='Allowed'; $value='hardware'
-            }
-        } elseif ($name -ceq 'policies.xml' -and $hash -cin $TwRefreshRules.Values.TrialHash) {
-            $state='Trial'; $value='false'
-        } elseif ($name -cnotin $TwTargets) {
-            $state='Auxiliary'
-        } else {
-            foreach ($profile in $TwProfiles.Values) {
-                if ($hash -ceq $profile[$name]) {
-                    $state='Stock'
-                    if ($name -ceq 'policies.xml') { $value='true' }
-                    break
+            $route = Get-TwPolicyRoute $Files $SimPlmn
+            if ($route.Kind -ceq 'C') {
+                $state='Allowed'; $value=$route.SaBase
+            } elseif ($route.Kind -cin 'A','B') {
+                $value = $route.SaBase
+                $state = 'Parsed'
+                if ($route.KnownSample) {
+                    if ($hash -cin $TwCarrierRules.Values.StockHash) { $state='Stock' }
+                    elseif ($hash -cin $TwCarrierRules.Values.TrialHash) { $state='Trial' }
+                    elseif ($hash -ceq $TwLegacy.TrialHash) { $state='Trial'; $value='hardware (舊版)' }
                 }
             }
+        } elseif ($name -ceq 'policies.xml') {
+            if ($hash -cin $TwRefreshRules.Values.StockHash) { $state='Stock'; $value='true' }
+            elseif ($hash -cin $TwRefreshRules.Values.TrialHash) { $state='Trial'; $value='false' }
+            else {
+                $refresh = Get-TwRefreshSummary $Files
+                if ($refresh -cin 'true','false') { $state='Parsed'; $value=$refresh }
+            }
+        } else {
+            $state='Auxiliary'
         }
         [pscustomobject]@{ File=$name; State=$state; Value=$value; Bytes=$Files[$name].Length; SHA256=$hash }
     }
@@ -173,18 +174,19 @@ function Get-TwRefreshSummary([hashtable]$Files) {
     return '無法確認'
 }
 
-# 未知版本不推測原廠值。還原只能引用可重現現況的原始備份。
+# 未知版本須逐檔證明兩端只相差一次可逆的欄位變更，包括未選取的項目。
 function New-TwStructuralPlan($Files,$Action,$Scope,$Route,$OriginalFiles) {
     Initialize-TwPolicyTypes
     $kind = $Route.Kind
     $carrier = 'carrier_policy.xml'
     $loader = 'policies.xml'
-    $restoring = $Action -eq 'Restore'
-    if ($restoring -and (!$OriginalFiles -or !$OriginalFiles.ContainsKey($carrier) -or !$OriginalFiles.ContainsKey($loader))) {
+    $snapshot = $Action -eq 'RestoreBackup'
+    if ($Action -ne 'Apply' -and (!$OriginalFiles -or !$OriginalFiles.ContainsKey($carrier) -or !$OriginalFiles.ContainsKey($loader))) {
         throw '新組合還原需要兩份原始備份，請以 -OriginalDirectory 指向套用前的 before 資料夾。'
     }
     $after = $Files.Clone()
-    $order = if ($restoring) { $loader,$carrier } else { $carrier,$loader }
+    $restoreFirst = $Action -eq 'Restore' -or ($snapshot -and (Get-TwRefreshSummary $OriginalFiles) -ceq 'true')
+    $order = if ($restoreFirst) { $loader,$carrier } else { $carrier,$loader }
     $changes = foreach ($name in $order) {
         $isSA = $name -ceq $carrier
         $current = $Files[$name]
@@ -193,17 +195,21 @@ function New-TwStructuralPlan($Files,$Action,$Scope,$Route,$OriginalFiles) {
         try {
             $from = [TwSa.PolicyXml]::Value($name,$current,$kind)
             if ($isSA -and $from -cne $Route.SaBase) { throw '分支與目標節點不一致。' }
+            $restoring = $Action -eq 'Restore' -or ($snapshot -and $from -ceq $goal)
+            if ($OriginalFiles -and [Linq.Enumerable]::SequenceEqual[byte]($OriginalFiles[$name],$current)) { continue }
             if ($restoring) {
                 $stock = $OriginalFiles[$name]
-                if ([Linq.Enumerable]::SequenceEqual[byte]($stock,$current)) { continue }
             } else {
-                if (!$selected -or $from -ceq $goal) { continue }
+                if (!$snapshot -and (!$selected -or $from -ceq $goal)) { continue }
                 $stock = $current
             }
             $offset = $width = 0
             $patched = [TwSa.PolicyXml]::Apply($name,$stock,$kind,[ref]$offset,[ref]$width)
             if ($restoring -and ![Linq.Enumerable]::SequenceEqual[byte]($patched,$current)) {
                 throw '原始備份無法重現目前內容。'
+            }
+            if ($snapshot -and !$restoring -and ![Linq.Enumerable]::SequenceEqual[byte]($patched,$OriginalFiles[$name])) {
+                throw '無法從目前政策重現備份內容。'
             }
             if (!$selected) { continue }
             if ($restoring) { $after[$name] = $stock } else { $after[$name] = $patched }
@@ -229,7 +235,7 @@ function New-TwStructuralPlan($Files,$Action,$Scope,$Route,$OriginalFiles) {
 function Get-TwPlan {
     param(
         [hashtable]$Files,
-        [ValidateSet('Apply','Restore')][string]$Action,
+        [ValidateSet('Apply','Restore','RestoreBackup')][string]$Action,
         [ValidateSet('Both','SA','Refresh')][string]$Scope = 'Both',
         [hashtable]$OriginalFiles
     )
@@ -244,10 +250,34 @@ function Get-TwPlan {
         throw "未驗證的台灣分支。$($route.Summary)"
     }
     $profile = Get-TwProfileName $Files
-    if ($null -ne $OriginalFiles -and $Action -ne 'Restore') { throw '原始備份僅供還原使用。' }
-    if (!$profile -or $null -ne $OriginalFiles) {
-        return New-TwStructuralPlan $Files $Action $Scope $route $OriginalFiles
+    if ($null -ne $OriginalFiles -and $Action -eq 'Apply') { throw '原始備份僅供還原使用。' }
+    if ($Action -eq 'RestoreBackup' -and !$OriginalFiles) { throw '請指定要還原的備份。' }
+    if ($null -ne $OriginalFiles) {
+        foreach ($name in $TwTargets) {
+            if (!$OriginalFiles.ContainsKey($name)) { throw "備份缺少必要檔案 $name。" }
+        }
+        $saved = Get-TwPolicyRoute $OriginalFiles
+        $savedProfile = Get-TwProfileName $OriginalFiles
+        if ($saved.Kind -cne $route.Kind -or $saved.CaseNumber -ne $route.CaseNumber -or
+            $saved.BandList -cne $route.BandList -or ($profile -and $savedProfile -and $profile -cne $savedProfile)) {
+            throw '備份的政策組合或台灣分支與目前檔案不符。'
+        }
+        # 不同縮排的原始檔套用後可能剛好成為已知組合。任一端未知就逐檔驗證可逆性。
+        if (!$savedProfile) { $profile = $null }
     }
+    if (!$profile) {
+        $plan = New-TwStructuralPlan $Files $Action $Scope $route $OriginalFiles
+    } else {
+        $plan = New-TwKnownPlan $Files $Action $Scope $route $OriginalFiles $profile
+    }
+    if ($Action -eq 'RestoreBackup') {
+        $hashes = foreach ($name in $TwTargets) { Get-TwHash $OriginalFiles[$name] }
+        $plan | Add-Member -NotePropertyName BackupHashes -NotePropertyValue $hashes
+    }
+    return $plan
+}
+
+function New-TwKnownPlan($Files,$Action,$Scope,$Route,$OriginalFiles,$Profile) {
     $sa = $TwCarrierRules[$TwProfiles[$profile].Carrier]
     if ($route.Kind -cne $sa.Kind) { throw '台灣分支與已核對的政策組合不符。' }
     $refresh = $TwRefreshRules[$profile]
@@ -256,11 +286,22 @@ function Get-TwPlan {
 
     # 套用時先改 SA，還原時先恢復刷新設定。已在目標狀態的檔案會略過。
     $order = @($rules.Keys)
-    $target = 'Trial'
-    if ($Action -eq 'Restore') { [array]::Reverse($order); $target = 'Stock' }
+    if ($Action -eq 'Restore' -or ($Action -eq 'RestoreBackup' -and (Get-TwRefreshSummary $OriginalFiles) -ceq 'true')) {
+        [array]::Reverse($order)
+    }
     $after = $Files.Clone()
     $changes = foreach ($name in $order) {
         $rule = $rules[$name]
+        $target = if ($Action -eq 'Apply') { 'Trial' } else { 'Stock' }
+        if ($OriginalFiles) {
+            # 已核對整組雜湊。舊版 S23 的 hardware 與現行值等效，勿為了縮排重寫。
+            if ((Get-TwHash $OriginalFiles[$name]) -cne $rule.StockHash) {
+                if ($Action -eq 'Restore' -and (Get-TwHash $Files[$name]) -ceq $rule.StockHash) {
+                    throw '原始備份含啟用設定，請改用「從備份還原設定」。'
+                }
+                $target = 'Trial'
+            }
+        }
         if ($Scope -ne 'Both' -and $Scope -ne $rule.Scope) { continue }
         $original = $Files[$name]
         if ((Get-TwHash $original) -ceq $rule[$target+'Hash']) { continue }
@@ -305,7 +346,90 @@ function Assert-TwEqual([hashtable]$Expected,[hashtable]$Actual,[switch]$AllowMi
     }
 }
 
-function Save-TwFolder([string]$Path,[hashtable]$Files,[switch]$AllowMissing,[switch]$PairOnly) {
+# 只存公開的機型與韌體欄位，避免序列化整個裝置或 SIM 狀態。
+function New-TwBackupInfo($Files,$DeviceState,[string]$SimPlmn) {
+    $route = Get-TwPolicyRoute $Files $SimPlmn
+    $refresh = Get-TwRefreshSummary $Files
+    $info = [ordered]@{
+        Version = 1
+        CreatedUtc = [datetime]::UtcNow.ToString('o')
+        Model = ''; AP = ''; CP = ''
+        Kind = $route.Kind; SA = $route.SaBase
+        Refresh = if ($refresh -cin 'true','false') { $refresh } else { 'unknown' }
+        SHA256 = [ordered]@{}
+    }
+    if ($DeviceState) {
+        foreach ($key in 'Model','AP','CP') {
+            $value = [string]$DeviceState.$key
+            if ($value -cmatch '\A[A-Z][A-Z0-9._-]{2,63}\z') { $info[$key] = $value }
+        }
+    }
+    foreach ($name in $TwFiles) {
+        if ($Files.ContainsKey($name)) { $info.SHA256[$name] = Get-TwHash $Files[$name] }
+    }
+    return $info
+}
+
+# 清單用於偵測備份損壞。可寫入的差異另由 Get-TwPlan 與傳輸層獨立核對。
+function Read-TwBackup([string]$Directory,$DeviceState,[switch]$Original) {
+    $files = Read-TwFolder $Directory -AllowMissing
+    foreach ($name in $TwTargets) {
+        if (!$files.ContainsKey($name)) { throw "備份缺少必要檔案 $name。" }
+    }
+    $csv = Join-Path $Directory 'SHA256.csv'
+    $json = Join-Path $Directory 'backup.json'
+    $hasInfo = Test-Path -LiteralPath $json
+    if (Test-Path -LiteralPath $csv) {
+        if ((Get-Item -LiteralPath $csv -Force).Length -gt 65536) { throw '備份 SHA256.csv 過大。' }
+        $rows = @(Import-Csv -LiteralPath $csv -ErrorAction Stop)
+        foreach ($name in $files.Keys) {
+            $match = @($rows | Where-Object File -ceq $name)
+            if ($match.Count -ne 1 -or $match[0].SHA256 -ne (Get-TwHash $files[$name]) -or
+                $match[0].Bytes -ne [string]$files[$name].Length) {
+                throw "備份 SHA256.csv 與檔案不符或記錄不唯一，請重新檢查 $name。"
+            }
+        }
+        foreach ($row in $rows) {
+            if ($row.File -cnotin $TwFiles -or ($row.SHA256 -and !$files.ContainsKey($row.File))) {
+                throw '備份 SHA256.csv 記錄了未知或缺少的檔案。'
+            }
+        }
+    } elseif ($hasInfo -or (!$Original -and !(Get-TwProfileName $files))) {
+        throw '備份缺少 SHA256.csv。僅支援可由內建雜湊完整核對的舊版備份。'
+    }
+    if ($hasInfo) {
+        if ((Get-Item -LiteralPath $json -Force).Length -gt 16384) { throw '備份資訊檔過大。' }
+        try {
+            $info = Get-Content -LiteralPath $json -Raw -Encoding utf8 |
+                ConvertFrom-Json -AsHashtable -Depth 4 -NoEnumerate -ErrorAction Stop
+        } catch { throw '無法讀取 backup.json，請檢查備份資訊檔。' }
+        $route = Get-TwPolicyRoute $files
+        if ($info -isnot [Collections.IDictionary] -or ($info['Version'] -isnot [long] -and $info['Version'] -isnot [int]) -or
+            $info.Version -ne 1 -or
+            $info['SHA256'] -isnot [Collections.IDictionary] -or $info.SHA256.Count -ne $files.Count -or
+            $info['Kind'] -isnot [string] -or $info.Kind -cne $route.Kind -or
+            $info['SA'] -isnot [string] -or $info.SA -cne $route.SaBase -or
+            $info['Refresh'] -isnot [string] -or $info.Refresh -cne (Get-TwRefreshSummary $files)) {
+            throw '備份資訊與台灣分支或設定不符。'
+        }
+        foreach ($name in $files.Keys) {
+            if ($info.SHA256[$name] -isnot [string] -or $info.SHA256[$name] -cne (Get-TwHash $files[$name])) {
+                throw "備份資訊檔的雜湊不符，請檢查 $name。"
+            }
+        }
+        foreach ($key in 'Model','AP','CP') {
+            if ($info[$key] -isnot [string] -or ($DeviceState -and $info[$key] -and $info[$key] -cne $DeviceState.$key)) {
+                throw "備份的機型或韌體不符 ($key)，請選擇同一版本的備份。"
+            }
+        }
+    }
+    if ($DeviceState -and (!$hasInfo -or !$info.Model -or !$info.AP -or !$info.CP)) {
+        Write-Warning '備份缺少部分機型或韌體資訊，將依兩份政策的內容核對相容性。'
+    }
+    return @{ 'carrier_policy.xml'=$files['carrier_policy.xml']; 'policies.xml'=$files['policies.xml'] }
+}
+
+function Save-TwFolder([string]$Path,[hashtable]$Files,[switch]$AllowMissing,[switch]$PairOnly,[string]$SimPlmn='466-92',$DeviceState) {
     if ($PairOnly -and ($Files.Count -ne 2 -or !$Files.ContainsKey($TwTargets[0]) -or !$Files.ContainsKey($TwTargets[1]))) {
         throw '兩份目標檔必須同時備份。'
     }
@@ -321,5 +445,7 @@ function Save-TwFolder([string]$Path,[hashtable]$Files,[switch]$AllowMissing,[sw
         finally { $stream.Dispose() }
     }
     Assert-TwEqual $Files (Read-TwFolder $Path -AllowMissing:$AllowMissing) -AllowMissing:$AllowMissing
-    Get-TwStates $Files -PairOnly:$PairOnly | Export-Csv -LiteralPath (Join-Path $Path 'SHA256.csv') -Encoding utf8BOM
+    Get-TwStates $Files -PairOnly:$PairOnly -SimPlmn $SimPlmn | Export-Csv -LiteralPath (Join-Path $Path 'SHA256.csv') -Encoding utf8BOM
+    New-TwBackupInfo $Files $DeviceState $SimPlmn | ConvertTo-Json -Depth 3 |
+        Set-Content -LiteralPath (Join-Path $Path 'backup.json') -Encoding utf8 -ErrorAction Stop
 }

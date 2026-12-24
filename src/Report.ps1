@@ -4,9 +4,11 @@ function Show-TwPolicyReport {
         [hashtable]$Files,
         [string]$Action,
         [switch]$Offline,
-        [string]$SimState
+        [string]$SimState,
+        [string]$SimPlmn = '466-92'
     )
-    $route = Get-TwPolicyRoute $Files
+    $route = Get-TwPolicyRoute $Files $SimPlmn
+    $conflict = Get-TwSimRouteConflict $Files $SimPlmn $route
     $refresh = Get-TwRefreshSummary $Files
     $profile = Get-TwProfileName $Files
     $missing = @($TwFiles | Where-Object { !$Files.ContainsKey($_) })
@@ -14,7 +16,13 @@ function Show-TwPolicyReport {
     $extra = @($missing | Where-Object { $_ -cnotin $TwTargets })
 
     Write-Host ''
-    Write-Host '【5G SA 政策】模擬中華電信 SIM（466-92）在台灣（MCC 466）' -ForegroundColor Cyan
+    $carrier = switch ($SimPlmn) {
+        '466-92' { '中華電信' }
+        '466-01' { '遠傳電信' }
+        '466-97' { '台灣大哥大' }
+        default { '台灣' }
+    }
+    Write-Host "【5G SA 政策】模擬$carrier SIM（$SimPlmn）在台灣（MCC 466）" -ForegroundColor Cyan
     $kind = switch ($route.Kind) {
         'A' { 'A 類，台灣專用' }
         'B' { 'B 類，跨區共用' }
@@ -43,10 +51,13 @@ function Show-TwPolicyReport {
     Write-Host "  已讀檔案  $count"
     if ($required.Count) {
         Write-Host "  目標檔案  缺少 $($required -join '、')，無法核對修改組合" -ForegroundColor Yellow
+    }
+    if ($conflict) {
+        Write-Host "  可用功能  $conflict，無法啟用。可檢查與備份" -ForegroundColor Yellow
+    } elseif ($required.Count -or $route.Kind -cin 'C','Unknown') {
+        Write-Host '  可用功能  僅提供檢查與備份'
     } elseif ($profile) {
         Write-Host "  目標檔案  兩份均符合 $profile 已知樣本"
-    } elseif ($route.Kind -in 'C','Unknown') {
-        Write-Host '  可用功能  僅提供檢查與備份'
     } elseif ($route.Kind -cin 'A','B') {
         try {
             $plan = Get-TwPlan $Files Apply Both
@@ -57,14 +68,14 @@ function Show-TwPolicyReport {
             Write-Host "  目標檔案  無法產生雙項預覽。$($_.Exception.Message)" -ForegroundColor Yellow
         }
     }
-    if ($route.Kind -ceq 'B') {
+    if (!$conflict -and $route.Kind -ceq 'B') {
         Write-Host '  修改影響  變更共用清單可能影響其他地區的漫遊' -ForegroundColor Yellow
     }
-    if ($Action -eq 'Check' -and $route.Kind -cin 'A','B' -and $profile -and $route.SaBase -ceq 'none') {
+    if (!$conflict -and $Action -eq 'Check' -and $route.Kind -cin 'A','B' -and $profile -and $route.SaBase -ceq 'none') {
         if ($Offline) {
             Write-Host '  下一步    可用「離線預覽備份」查看變更，不會寫入手機'
         } elseif ($SimState -match '^ABSENT(,ABSENT)*$') {
-            Write-Host '  下一步    請將中華電信 SIM 插入卡槽 1，等網路註冊後重新檢查'
+            Write-Host '  下一步    請將台灣電信商的 SIM 插入卡槽 1，等網路註冊後重新檢查'
         } else {
             Write-Host '  下一步    如需變更，先備份再預覽。保留換卡刷新請選「只處理 5G SA」'
         }

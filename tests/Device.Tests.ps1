@@ -54,7 +54,7 @@ function Read-TwAdb($Device,[string[]]$Arguments) {
 
 $responses = $sample.Clone()
 $props = $plusProps.Clone()
-$plus = Get-TwDeviceState $device
+$plus = Get-TwDeviceState $device -ForApply
 Assert-TwWriteState $plus $plus Apply
 Assert-TwWriteState $plus $plus Restore
 foreach ($model in 'SM-S7110','SM-F7110','SM-A5260','SM-G9910','SM-A426B','SM-S9990') {
@@ -140,13 +140,51 @@ foreach ($data in $bPhones) {
         $bad.SIM = $invalidSim
         Assert-Rejected { Assert-TwWriteState $bad $bad Apply } '單卡'
     }
-    foreach ($field in 'SimOperator','Operator') {
-        $bad = $phone.PSObject.Copy()
-        $bad.$field = '46601'
-        Assert-Rejected { Assert-TwWriteState $bad $bad Apply } '單卡'
+    # 外國 SIM、國外漫遊、未註冊及格式不明都不能啟用。
+    foreach ($value in '45400','44010','466','4669','466920','','46692,46601') {
+        foreach ($field in 'SimOperator','Operator') {
+            $bad = $phone.PSObject.Copy()
+            $bad.$field = $value
+            Assert-Rejected { Assert-TwWriteState $bad $bad Apply } '單卡'
+        }
+    }
+    # 不限電信商。46689 註冊在 46697 代表合併後的門號。
+    foreach ($pair in @('46601','46601'),@('46697','46697'),@('46689','46697')) {
+        $props['gsm.sim.operator.numeric'],$props['gsm.operator.numeric'] = $pair
+        $responses['dumpsys isub'] = $sample['dumpsys isub'] -creplace 'mnc=92',"mnc=$($pair[0].Substring(3))"
+        $any = Get-TwDeviceState $device -ForApply
+        Assert-TwWriteState $any $any Apply
+        $found = Get-TwSingleSim $any
+        Assert-True ($found.Slot -eq 0 -and $found.Plmn -ceq "466-$($pair[0].Substring(3))") "$model carrier $($pair[0])"
+    }
+    # 單獨使用卡槽 2 時，SIM 與網路都必須屬於卡槽 2。
+    $props['gsm.sim.state'] = 'ABSENT,LOADED'
+    $props['gsm.sim.operator.numeric'] = $props['gsm.operator.numeric'] = ',46692'
+    $responses['dumpsys isub'] = @('defaultDataSubId=42','id=42 simSlotIndex=1 mcc=466 mnc=92 areUiccApplicationsEnabled=1')
+    $second = Get-TwDeviceState $device -ForApply
+    $responses = $sample.Clone()
+    if ($sim -eq 'LOADED') {
+        Assert-Rejected { Assert-TwWriteState $second $second Apply } '單卡'
+    } else {
+        Assert-TwWriteState $second $second Apply
+        Assert-True ((Get-TwSingleSim $second).Slot -eq 1) "$model second slot"
+        foreach ($field in 'SimOperator','Operator') {
+            foreach ($value in '46692,','46692','46601,46692',',45400',',') {
+                $bad = $second.PSObject.Copy()
+                $bad.$field = $value
+                Assert-Rejected { Assert-TwWriteState $bad $bad Apply } '單卡'
+            }
+        }
+    }
+    # 雙卡不論電信商都不能啟用，但可以還原。
+    foreach ($operators in '46692,46692','46692,46697') {
+        $dual = $phone.PSObject.Copy()
+        $dual.SIM = 'LOADED,LOADED'; $dual.SimOperator = $operators; $dual.Operator = $operators
+        Assert-Rejected { Assert-TwWriteState $dual $dual Apply } '單卡'
+        Assert-TwWriteState $dual $dual Restore
     }
 }
-Write-Host 'PASS both A52 builds, new firmware, session stability, boot integrity, CHT and single-SIM checks'
+Write-Host 'PASS both A52 builds, new firmware, session stability, boot integrity, any Taiwan carrier and single-SIM checks'
 
 foreach ($case in @(
     @('ro.build.PDA',''), @('ro.build.PDA','unknown'), @('gsm.version.baseband',''),
@@ -162,21 +200,60 @@ foreach ($case in @(
 }
 $props = $plusProps.Clone()
 $props['gsm.sim.state'] = 'LOADED,UNKNOWN'
-Assert-True ($null -eq (Get-TwDeviceState $device).DisabledSlotProof) 'skip proof for reads and restore'
+Assert-True ($null -eq (Get-TwDeviceState $device).ApplyEvidence) 'skip proof for reads and restore'
 $verified = Get-TwDeviceState $device -ForApply
 Assert-TwWriteState $verified $verified Apply
-Assert-True ($verified.DisabledSlotProof -match '^[A-F0-9]{64}$') 'no raw subscription IDs'
-$disabledUltra = $verified.PSObject.Copy()
-$disabledUltra.Model='SM-S9180'; $disabledUltra.AP='S9180ZHS6EZA1'; $disabledUltra.CP='S9180ZCS6EZA1'
-Assert-Rejected { Assert-TwWriteState $disabledUltra $disabledUltra Apply } '單卡'
+Assert-True ($verified.ApplyEvidence.Proof -match '^[A-F0-9]{64}$') 'no raw subscription IDs'
+$responses['dumpsys isub'] = $responses['dumpsys isub'] -creplace 'mnc=92','mnc=97'
+$mismatch = Get-TwDeviceState $device -ForApply
+Assert-Rejected { Assert-TwWriteState $mismatch $verified Apply } 'SIM 業者'
+Assert-Rejected { Assert-TwWriteState $mismatch $mismatch Apply } 'SIM 業者'
+$props['gsm.sim.operator.numeric'] = $props['gsm.operator.numeric'] = '46697,'
+$otherCarrier = Get-TwDeviceState $device -ForApply
+Assert-TwWriteState $otherCarrier $otherCarrier Apply
+Assert-True ($verified.ApplyEvidence.Proof -cne $otherCarrier.ApplyEvidence.Proof) 'SIM PLMN bound to slot proof'
+$responses = $sample.Clone()
+$props['gsm.sim.operator.numeric'] = $props['gsm.operator.numeric'] = '46692,'
+# 停用第二槽的核對不限機型。S25 Ultra 的韌體與 SIM 狀態取自使用者回報，其餘為模擬值。
+$disabledProps = $props.Clone()
+foreach ($data in @(
+    @('SM-S9180','S9180ZHS6EZA1','S9180ZCS6EZA1','16','80000','92','1','0'),
+    @('SM-S9380','S9380ZHSFDZL1','S9380ZCSFDZL1','17','90000','97','1','0'),
+    @('SM-G9900','G9900ZHS3CVJ1','G9900ZHS3CVJ1','12','40100','01','true','false')
+)) {
+    $model,$ap,$cp,$android,$oneUI,$mnc,$on,$off = $data
+    $props = $disabledProps.Clone()
+    $props['ro.product.model'] = $model; $props['ro.build.PDA'] = $ap; $props['gsm.version.baseband'] = $cp
+    $props['ro.build.version.release'] = $android; $props['ro.build.version.oneui'] = $oneUI
+    $props['gsm.sim.operator.numeric'] = $props['gsm.operator.numeric'] = "466$mnc,"
+    $responses = $sample.Clone()
+    $responses['dumpsys isub'] = $responses['dumpsys isub'] -creplace 'mnc=92',"mnc=$mnc" -creplace 'Enabled=1',"Enabled=$on" -creplace 'Enabled=0',"Enabled=$off"
+    $disabledPhone = Get-TwDeviceState $device -ForApply
+    Assert-TwWriteState $disabledPhone $disabledPhone Apply
+    Assert-True ((Get-TwSingleSim $disabledPhone).Plmn -ceq "466-$mnc") "$model disabled slot carrier"
+    # 第二槽其實仍啟用時，任何機型都要停止。
+    $responses['settings get global phone2_on'] = '1'
+    $active = Get-TwDeviceState $device -ForApply
+    Assert-Rejected { Assert-TwWriteState $active $active Apply } '單卡'
+}
+$props = $disabledProps.Clone()
+$responses = $sample.Clone()
+$responses['dumpsys isub'] = $sample['dumpsys isub'] -cnotmatch 'simSlotIndex=1'
+$noRecord = Get-TwDeviceState $device -ForApply
+Assert-Rejected { Assert-TwWriteState $noRecord $noRecord Apply } '無法確認第二卡槽'
+Assert-Rejected { Assert-TwWriteState $noRecord $verified Apply -Phase After } '無法確認第二卡槽'
+Assert-TwWriteState $noRecord $noRecord Restore
 foreach ($case in @(
     @('settings get global phone2_on','0','1'), @('settings get global phone1_on','1','0'),
     @('settings get global airplane_mode_on','0','1'), @('dumpsys isub','Enabled=0','Enabled=1'),
     @('dumpsys isub','Enabled=1','Enabled=0'), @('dumpsys isub','SlotIndex=1','SlotIndex=-1'),
-    @('dumpsys isub','mnc=92','mnc=01'), @('dumpsys isub','defaultDataSubId=42','defaultDataSubId=41'),
+    @('dumpsys isub','mcc=466','mcc=454'), @('dumpsys isub','mnc=92',''), @('dumpsys isub','defaultDataSubId=42','defaultDataSubId=41'),
+    @('dumpsys isub','defaultDataSubId=42','defaultDataSubId=41 old=42'),
     @('dumpsys telephony.registry','mActiveDataSubId=42','mActiveDataSubId=41'),
     @('dumpsys telephony.registry','mDefaultPhoneId=0','mDefaultPhoneId=1'),
     @('dumpsys telephony.registry','HOME accessNetworkTechnology','DENIED accessNetworkTechnology'),
+    @('dumpsys telephony.registry','HOME accessNetworkTechnology','ROAMING accessNetworkTechnology'),
+    @('dumpsys telephony.registry','HOME accessNetworkTechnology','UNKNOWN accessNetworkTechnology'),
     @('dumpsys telephony.registry','HOME accessNetworkTechnology','HOME networkRegistrationState=DENIED accessNetworkTechnology'),
     @('dumpsys telephony.registry','transportType=WLAN','transportType=WWAN'),
     @('dumpsys isub','id=42','id=42 id=99'),
@@ -201,7 +278,97 @@ foreach ($key in 'dumpsys isub','dumpsys telephony.registry') {
 $changed = Get-TwDeviceState $device -ForApply
 Assert-TwWriteState $changed $changed Apply
 Assert-Rejected { Assert-TwWriteState $changed $verified Apply } '單卡'
-Write-Host 'PASS S23+ disabled slot evidence and subscription drift'
+Assert-Rejected { Assert-TwWriteState $changed $verified Apply -Phase After } '單卡'
+Write-Host 'PASS disabled slot evidence on any model and subscription drift'
+
+# 全部寫完後可在沒有網路代碼、暫無使用中數據卡時驗證檔案。訂閱紀錄衝突仍須拒絕。
+foreach ($mode in 'LOADED,ABSENT','LOADED,UNKNOWN') {
+    $props = $plusProps.Clone()
+    $props['gsm.sim.state'] = $mode
+    $responses = $sample.Clone()
+    $connected = Get-TwDeviceState $device -ForApply
+    Assert-TwWriteState $connected $connected Apply
+    $responses['dumpsys telephony.registry'] = $sample['dumpsys telephony.registry'] -creplace 'mActiveDataSubId=42','mActiveDataSubId=-1'
+    $noData = Get-TwDeviceState $device -ForApply
+    Assert-Rejected { Assert-TwWriteState $noData $connected Apply -Phase Between } '下一份檔案'
+    if ($mode -eq 'LOADED,UNKNOWN') {
+        $responses['dumpsys telephony.registry'] = $sample['dumpsys telephony.registry'] -creplace 'HOME accessNetworkTechnology','ROAMING accessNetworkTechnology'
+        $roaming = Get-TwDeviceState $device -ForApply
+        Assert-Rejected { Assert-TwWriteState $roaming $connected Apply -Phase Between } 'PS/WWAN HOME'
+        $warn = Assert-TwWriteState $roaming $connected Apply -Phase After 3>&1 | Out-String
+        Assert-True ($warn -match 'PS/WWAN ROAMING') 'disabled second slot roaming only warns during final readback'
+    }
+    $props['gsm.operator.numeric'] = ','
+    $responses['dumpsys isub'] = $sample['dumpsys isub'] -creplace 'defaultDataSubId=42','defaultDataSubId=-1'
+    foreach ($reg in 'DENIED','EMERGENCY','NOT_REG_SEARCHING','UNKNOWN') {
+        $responses['dumpsys telephony.registry'] = $sample['dumpsys telephony.registry'] -creplace 'HOME accessNetworkTechnology',"$reg accessNetworkTechnology" -creplace 'mActiveDataSubId=42','mActiveDataSubId=-1' -creplace 'mDefaultPhoneId=0','mDefaultPhoneId=-1'
+        $loss = Get-TwDeviceState $device -ForApply
+        $reason = if ($reg -in 'DENIED','EMERGENCY') { "PS/WWAN $reg" } else { '單卡' }
+        Assert-Rejected { Assert-TwWriteState $loss $connected Apply } $reason
+        $warn = Assert-TwWriteState $loss $connected Apply -Phase After 3>&1 | Out-String
+        Assert-True ($warn -match '繼續讀回驗證' -and $loss.ApplyEvidence.Proof -ceq $connected.ApplyEvidence.Proof) "retain subscription proof after loss $mode $reg"
+    }
+    $responses['dumpsys isub'] = $sample['dumpsys isub']
+    $responses['dumpsys telephony.registry'] = $sample['dumpsys telephony.registry'] -creplace 'mActiveDataSubId=42','mActiveDataSubId=41'
+    $conflict = Get-TwDeviceState $device -ForApply
+    Assert-Rejected { Assert-TwWriteState $conflict $connected Apply -Phase After } '單卡'
+}
+Write-Host 'PASS post-write network loss with same subscription, emergency rejection and missing disabled slot record'
+
+# 同槽 SIM 業者與數據註冊分開核對。舊版可能缺少訂閱或註冊欄位。
+foreach ($slot in 0,1) {
+    $props = $plusProps.Clone()
+    $props['gsm.sim.state'] = @('LOADED,ABSENT','ABSENT,LOADED')[$slot]
+    $props['gsm.sim.operator.numeric'] = @('46601,',',46601')[$slot]
+    $props['gsm.operator.numeric'] = @('46697,',',46697')[$slot]
+    $responses = $sample.Clone()
+    $entry = "id=42 simSlotIndex=$slot mcc=466 mnc=1 areUiccApplicationsEnabled=true"
+    $subs = @('mDefaultDataSubId=42',$entry,$entry,'id=15 simSlotIndex=-1 mcc=466 mnc=92 areUiccApplicationsEnabled=1')
+    $rows = @('mActiveDataSubId=42',"Phone Id=$(1-$slot)",
+        'mServiceState=domain=PS transportType=WWAN registrationState=DENIED',
+        "Phone Id=$slot",'mServiceState=domain=CS transportType=WWAN registrationState=DENIED domain=PS transportType=WLAN registrationState=DENIED domain=PS transportType=WWAN registrationState=ROAMING accessNetworkTechnology=LTE')
+    $responses['dumpsys isub'] = $subs
+    $responses['dumpsys telephony.registry'] = $rows
+    $start = Get-TwDeviceState $device -ForApply
+    Assert-TwWriteState $start $start Apply
+    Assert-True ($start.ApplyEvidence.Verified -and $start.ApplyEvidence.Registration -ceq 'ROAMING') 'same-slot domestic roaming and numeric MNC'
+    Assert-True (($start.ApplyEvidence | ConvertTo-Json) -notmatch 'id=|DataSubId|simSlotIndex|mServiceState') 'no raw subscription or modem output'
+    foreach ($invalid in 'mnc=97','mnc=001','mnc=01 mnc=97') {
+        $responses['dumpsys isub'] = $subs -creplace 'mnc=1',$invalid
+        $bad = Get-TwDeviceState $device -ForApply
+        Assert-Rejected { Assert-TwWriteState $bad $bad Apply } 'SIM 業者'
+        Assert-TwWriteState $bad $bad Restore
+    }
+    $responses['dumpsys isub'] = $subs -creplace '42','43'
+    $bad = Get-TwDeviceState $device -ForApply
+    Assert-Rejected { Assert-TwWriteState $bad $bad Apply } '訂閱'
+    $responses['dumpsys telephony.registry'] = $rows -creplace '42','43'
+    $changed = Get-TwDeviceState $device -ForApply
+    Assert-TwWriteState $changed $changed Apply
+    Assert-Rejected { Assert-TwWriteState $changed $start Apply } '訂閱'
+    foreach ($partial in $false,$true) {
+        $responses['dumpsys isub'] = if ($partial) { 'unrecognized isub' } else { $subs }
+        foreach ($state in 'DENIED','HOME networkRegistrationState=DENIED','NOT_REG_SEARCHING','NOT_REG_OR_SEARCHING',
+            'EMERGENCY','HOME networkRegistrationState=EMERGENCY','UNKNOWN emergencyEnabled=true','HOME mEmergencyOnly=true') {
+            $responses['dumpsys telephony.registry'] = $rows -creplace 'ROAMING accessNetworkTechnology=LTE',$state
+            $bad = Get-TwDeviceState $device -ForApply
+            Assert-Rejected { Assert-TwWriteState $bad $bad Apply } 'PS/WWAN'
+            Assert-TwWriteState $bad $bad Restore
+        }
+        $responses['dumpsys telephony.registry'] = $rows -creplace 'ROAMING','UNKNOWN'
+        $unclear = Get-TwDeviceState $device -ForApply
+        $warnings = Assert-TwWriteState $unclear $unclear Apply 3>&1 | Out-String
+        Assert-True ($warnings -match '無法判讀.*PS/WWAN' -and ($warnings -match '訂閱資料不完整') -eq $partial) 'missing information warns'
+    }
+    $responses['dumpsys isub'] = 'defaultDataSubId=42'
+    $responses['dumpsys telephony.registry'] = $rows
+    $partialState = Get-TwDeviceState $device -ForApply
+    $responses['dumpsys isub'] = 'defaultDataSubId=47'
+    $responses['dumpsys telephony.registry'] = $rows -creplace '42','47'
+    $swapped = Get-TwDeviceState $device -ForApply
+    Assert-Rejected { Assert-TwWriteState $swapped $partialState Apply } '訂閱'
+}
+Write-Host 'PASS slot-specific PLMN, active subscription, denial without RAT, missing fields and restore'
 
 $mock = [pscustomobject]@{ Missing='pre.xml'; Closed=0; Error=$false; Reads=@() }
 function Open-TwPort([string]$Name,[bool]$Writable) {
@@ -298,3 +465,67 @@ function Open-TwPort([string]$Name,[bool]$Writable) {
 Assert-Rejected { Get-TwSnapshot 'COM91' -AllowMissing } '拒絕 EFS 交握（Hello 0x13）'
 Assert-Rejected { Get-TwSnapshot 'COM90' -AllowMissing } 'Unexpected port'
 Write-Host 'PASS S20 FE MI_03 read-only pairing, serial isolation, ambiguity and EFS negotiation errors'
+
+# 使用同一組模擬 PnP 裝置，只允許初次唯讀握手明確遭拒時切換一次。
+$s20plus = [pscustomobject]@{ Model='SM-G9860'; CSC='BRI' }
+$portsFixture.COM92 = 'MI_03'
+$probe = @{ Opened=@(); Fail=@{} }
+$mock.Missing = 'pre.xml'
+$mock.Error = $false
+function Open-TwPort([string]$Name,[bool]$Writable) {
+    if ($Writable) { throw 'unexpected writable probe' }
+    $probe.Opened += $Name
+    if ($probe.Fail[$Name]) { throw [InvalidOperationException]::new($probe.Fail[$Name]) }
+    return $mock
+}
+function Assert-ProbeOrder([string]$Expected) {
+    Assert-True (($probe.Opened -join ',') -ceq $Expected) "expected '$Expected', got '$($probe.Opened -join ',')'"
+    $probe.Opened = @()
+}
+$hello = 'Device rejected Hello (0x13).'
+$first = Get-TwInitialSnapshot $device $s20plus Check
+Assert-True ($first.Name -ceq 'COM91' -and $first.Interface -ceq 'MI_02') 'prefer working MI_02'
+Assert-ProbeOrder 'COM91'
+$probe.Fail.COM91 = $hello
+foreach ($action in 'Check','Backup','Apply','Restore','RestoreBackup') {
+    $expectedCount = if ($action -in 'Check','Backup') { 5 } else { 2 }
+    $result = & { $WhatIfPreference = $true; Get-TwInitialSnapshot $device $s20plus $action 3>$null }
+    Assert-True ($result.Name -ceq 'COM92' -and $result.Interface -ceq 'MI_03' -and
+        $result.Files.Count -eq $expectedCount) "same-device read-only fallback for $action"
+    Assert-ProbeOrder 'COM91,COM92'
+}
+$null = Get-TwInitialSnapshot $device $fe Check
+Assert-ProbeOrder 'COM92'
+$null = Get-TwInitialSnapshot $device $s20plus Backup -Port COM92
+Assert-ProbeOrder 'COM92'
+Assert-Rejected { Get-TwInitialSnapshot $device $s20plus Check -Port COM91 } 'Hello 0x13'
+Assert-ProbeOrder 'COM91'
+Assert-Rejected { Get-TwInitialSnapshot $device $s20plus Check -Port COM93 } '唯一配對'
+$portsFixture.COM94 = 'MI_04'
+Assert-Rejected { Get-TwInitialSnapshot $device $s20plus Check -Port COM94 } '唯一配對'
+Assert-ProbeOrder ''
+$portsFixture.COM94 = 'MI_03'
+Assert-Rejected { Get-TwInitialSnapshot $device $s20plus Check 3>$null } '唯一配對'
+Assert-ProbeOrder 'COM91'
+$portsFixture.Remove('COM94')
+$probe.Fail.COM92 = $hello
+Assert-Rejected { Get-TwInitialSnapshot $device $s20plus Check 3>$null } 'COM92 拒絕'
+Assert-ProbeOrder 'COM91,COM92'
+$probe.Fail.Clear()
+foreach ($fault in 'timeout','Device rejected Hello (0x14).','Device rejected Read (0x13).') {
+    $probe.Fail.COM91 = $fault
+    Assert-Rejected { Get-TwInitialSnapshot $device $s20plus Check } $fault
+    Assert-ProbeOrder 'COM91'
+}
+$probe.Fail.Clear()
+$mock.Error = $true
+Assert-Rejected { Get-TwInitialSnapshot $device $s20plus Check } 'device error'
+Assert-ProbeOrder 'COM91'
+$mock.Error = $false
+$mock.Missing = 'policies.xml'
+Assert-Rejected { Get-TwInitialSnapshot $device $s20plus Apply } 'required file missing'
+Assert-ProbeOrder 'COM91'
+$portsFixture.Remove('COM91')
+Assert-Rejected { Get-TwInitialSnapshot $device $s20plus Check } '唯一配對'
+Assert-ProbeOrder ''
+Write-Host 'PASS initial read-only probing, explicit COM, same-device fallback and no retry for other errors'

@@ -46,6 +46,58 @@ Assert-SampleRoute 'TW changed, fallback unchanged' $trial A hardware 1
 Assert-SampleRoute 'TW SIM and location before fallback' $c C hardware 1
 Assert-SampleRoute 'ROW hardware without select' $row C hardware 0
 
+# 其他台灣電信商須與 466-92 落到同一分支，才能沿用分類與修改位置。
+foreach ($xml in $a,$c) {
+    $files = @{'carrier_policy.xml'=[Text.Encoding]::UTF8.GetBytes($xml)}
+    foreach ($plmn in '466-92','466-01','466-97','466-89') { Assert-TwSimRoute $files $plmn }
+}
+$own = '<plmn_list name="own_plmns">466-97</plmn_list>'
+$ownCase = "<case><imsi_plmn_in list='own_plmns'/><then><rf_bands base='hardware'/>$rat</then></case>"
+$split = @{'carrier_policy.xml'=[Text.Encoding]::UTF8.GetBytes(
+    "<policy><initial>$tw$own$local$shared</initial><select>$ownCase$taiwan$fallback</select></policy>")}
+Assert-TwSimRoute $split '466-01'
+$rejected = $false
+try { Assert-TwSimRoute $split '466-97' } catch { $rejected = $_.Exception.Message -match '466-97.*不同' }
+if (!$rejected) { throw 'Carrier-specific branch must stop Apply' }
+$display = Show-TwPolicyReport -Files $split -Action Check -SimState 'LOADED,ABSENT' -SimPlmn '466-97' *>&1 | Out-String
+if ($display -notmatch '模擬台灣大哥大 SIM（466-97）' -or $display -notmatch '已允許 SA（C 類') { throw 'Carrier-specific display' }
+
+# 同一份 XML 的 C 類特例和 B 類預設分支互換。摘要、表格及備份清單都要看指定業者。
+$loaderBytes = [Text.Encoding]::UTF8.GetBytes('<policy_list><policy file="/policyman/carrier_policy.xml" execute_for="subs" load_for="subs" refresh_on_sim_change="true" /></policy_list>')
+$splitXml = "<policy><initial>$own$shared</initial><select>$ownCase$fallback</select></policy>"
+$backupRoot = Join-Path (Split-Path $PSScriptRoot -Parent) ('work/tests/' + [guid]::NewGuid().ToString('N'))
+foreach ($exception in '466-97','466-92') {
+    $files = @{
+        'carrier_policy.xml' = [Text.Encoding]::UTF8.GetBytes($splitXml.Replace('466-97',$exception))
+        'policies.xml' = $loaderBytes
+    }
+    $expectedState,$expectedValue,$expectedText = if ($exception -ceq '466-97') {
+        'Allowed','hardware','已允許 SA（C 類'
+    } else {
+        'Parsed','none','受限（B 類'
+    }
+    $display = Show-TwPolicyReport -Files $files -Action Backup -SimPlmn '466-97' *>&1 | Out-String
+    if ($display -notmatch $expectedText -or $display -notmatch '466-92.*不同.*無法啟用' -or
+        $display -match '下一步|已通過結構檢查|無法產生雙項預覽|已知樣本') { throw "Inconsistent SIM report $display" }
+    $baseline = Get-TwStates $files | Where-Object File -ceq 'carrier_policy.xml'
+    $baselineValue = if ($exception -ceq '466-92') { 'hardware' } else { 'none' }
+    if ($baseline.Value -cne $baselineValue) { throw 'Offline default must still use 466-92' }
+    $rows = @(Get-TwStates $files -SimPlmn '466-97')
+    $dir = Join-Path $backupRoot $exception
+    Save-TwFolder $dir $files -AllowMissing -SimPlmn '466-97'
+    $manifest = @(Import-Csv -LiteralPath (Join-Path $dir 'SHA256.csv'))
+    foreach ($table in $rows,$manifest) {
+        if ($table[0].State -cne $expectedState -or $table[0].Value -cne $expectedValue -or
+            $table[1].State -cne 'Parsed' -or $table[1].Value -cne 'true') { throw "Wrong table or manifest for $exception" }
+    }
+}
+$files['carrier_policy.xml'] = [Text.Encoding]::UTF8.GetBytes($splitXml.Replace('466-97','466-92').Replace('rf_bands_no_SA_roam','unrecognized'))
+$unresolved = Get-TwStates $files -PairOnly -SimPlmn '466-97' | Where-Object File -ceq 'carrier_policy.xml'
+if ($unresolved.State -cne 'Unknown' -or $unresolved.Value -cne '-') { throw 'Unknown SIM route inherited baseline C' }
+$display = Show-TwPolicyReport -Files $files -Action Check -SimPlmn '466-97' *>&1 | Out-String
+if ($display -notmatch '無法確認.*無法啟用' -or $display -match '不同|已允許 SA') { throw "Unresolved SIM report $display" }
+'PASS carrier-specific C/B split, unknown SIM route, consistent report, table and backup manifest.'
+
 # A52s 的 ROW 結構。群組值來自基頻，台灣所在地和中華電信卡即可排除印度分支。
 $group = '<group_is> 26 </group_is>'
 $india = '<mcc_list name="india_mccs">404 405</mcc_list>'
@@ -96,7 +148,7 @@ Assert-SampleRoute 'group exclusion cannot enable B writes' ($a52s.Replace('</in
 Assert-SampleRoute 'inherited RAT cannot enable A writes' ($a.Replace('<initial>',"<initial>$hardwareRat").Replace($rat,'')) Unknown
 $a52sFiles = @{
     'carrier_policy.xml' = [Text.Encoding]::UTF8.GetBytes($a52s)
-    'policies.xml' = [Text.Encoding]::UTF8.GetBytes('<policy_list><policy file="/policyman/carrier_policy.xml" execute_for="subs" load_for="subs" refresh_on_sim_change="true" /></policy_list>')
+    'policies.xml' = $loaderBytes
 }
 $carrierRow = Get-TwStates $a52sFiles | Where-Object File -ceq 'carrier_policy.xml'
 $display = Show-TwPolicyReport -Files $a52sFiles -Action Check -Offline *>&1 | Out-String

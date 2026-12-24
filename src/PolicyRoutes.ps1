@@ -171,8 +171,8 @@ function Resolve-TwSelection($Context,[string]$SimPlmn,[string]$LocationMcc) {
     [pscustomobject]@{ CaseNumber=$number; Condition=$condition; BandList=$name; SaBase=$base }
 }
 
-# 以中華電信測試情境作為固定基準，不讀取或保存用戶 IMSI。
-function Get-TwPolicyRoute([hashtable]$Files) {
+# 預設以中華電信測試情境作為基準。指定其他 PLMN 時只改變模擬的電信商，不讀取或保存用戶 IMSI。
+function Get-TwPolicyRoute([hashtable]$Files,[string]$SimPlmn='466-92') {
     $result = [pscustomobject]@{
         Kind='Unknown'; SaBase='unknown'; CaseNumber=-1; BandList=''; KnownSample=$false
         Summary='待確認。查無 carrier_policy.xml，部分機型插卡後才會載入，請插卡後重新檢查。'
@@ -182,7 +182,7 @@ function Get-TwPolicyRoute([hashtable]$Files) {
     try {
         $doc = Get-TwXml $bytes
         $ctx = Get-TwRouteContext $doc
-        $selection = Resolve-TwSelection $ctx '466-92' '466'
+        $selection = Resolve-TwSelection $ctx $SimPlmn '466'
         $condition = $selection.Condition
         $base = $selection.SaBase
         $number = $selection.CaseNumber
@@ -220,8 +220,27 @@ function Get-TwPolicyRoute([hashtable]$Files) {
     return $result
 }
 
-function Get-TwCarrierSummary([hashtable]$Files) {
-    $route = Get-TwPolicyRoute $Files
+# 檢查畫面的啟用提示與實際寫入須比對相同欄位。修改位置仍以 466-92 為基準。
+function Get-TwSimRouteConflict([hashtable]$Files,[string]$SimPlmn,$Actual) {
+    if ($SimPlmn -ceq '466-92') { return }
+    $baseline = Get-TwPolicyRoute $Files
+    if ('Unknown' -cin $Actual.Kind,$baseline.Kind) {
+        return "無法確認 SIM 業者（$SimPlmn）與中華電信（466-92）在台灣適用同一條規則"
+    }
+    foreach ($field in 'Kind','CaseNumber','BandList','SaBase') {
+        if ($Actual.$field -cne $baseline.$field) {
+            return "SIM 業者（$SimPlmn）在台灣適用的規則與中華電信（466-92）不同"
+        }
+    }
+}
+
+function Assert-TwSimRoute([hashtable]$Files,[string]$SimPlmn) {
+    $conflict = Get-TwSimRouteConflict $Files $SimPlmn (Get-TwPolicyRoute $Files $SimPlmn)
+    if ($conflict) { throw "$conflict，停止操作。" }
+}
+
+function Get-TwCarrierSummary([hashtable]$Files,[string]$SimPlmn='466-92') {
+    $route = Get-TwPolicyRoute $Files $SimPlmn
     $where = if ($route.CaseNumber -gt 0) { "case $($route.CaseNumber)" }
         elseif ($route.CaseNumber -eq 0) { 'initial' } else { '待確認' }
     return "[$($route.Kind) / $where] $($route.Summary)"

@@ -87,6 +87,19 @@ foreach ($kind in 'A','B') {
         Assert-Pair $one (Get-TwPlan $both Restore Both -OriginalFiles $one).After "$kind preserve factory setting"
     }
     Assert-PairRejected 'no backup' { Get-TwPlan $both Restore Both }
+    # 所有來源與目標的排列，包括兩項方向相反、已符合與只選其中一項。
+    foreach ($current in $stock,$saOnly,$refreshOnly,$both) {
+        foreach ($snapshot in $stock,$saOnly,$refreshOnly,$both) {
+            foreach ($scope in 'SA','Refresh','Both') {
+                $expected = $current.Clone()
+                if ($scope -ne 'Refresh') { $expected['carrier_policy.xml'] = $snapshot['carrier_policy.xml'] }
+                if ($scope -ne 'SA') { $expected['policies.xml'] = $snapshot['policies.xml'] }
+                $plan = Get-TwPlan $current RestoreBackup $scope -OriginalFiles $snapshot
+                Assert-Pair $expected $plan.After "$kind snapshot $scope"
+                if ($plan.BackupHashes.Count -ne 2 -or !$plan.Structural) { throw 'Invalid preview source' }
+            }
+        }
+    }
     foreach ($file in $stock.Keys) {
         $partial = $stock.Clone()
         $partial.Remove($file)
@@ -96,6 +109,9 @@ foreach ($kind in 'A','B') {
         $text = [Text.Encoding]::UTF8.GetString($stock[$file]).Replace('測試','不同')
         $wrong[$file] = [Text.Encoding]::UTF8.GetBytes($text)
         Assert-PairRejected "different original $file" { Get-TwPlan $both Restore Both -OriginalFiles $wrong }
+        $otherScope = if ($file -eq 'policies.xml') { 'SA' } else { 'Refresh' }
+        Assert-PairRejected "unselected file drift $file" { Get-TwPlan $both RestoreBackup $otherScope -OriginalFiles $wrong }
+        Assert-PairRejected "different target $file" { Get-TwPlan $stock RestoreBackup Both -OriginalFiles $wrong }
     }
 }
 

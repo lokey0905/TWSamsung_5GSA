@@ -11,7 +11,9 @@ S23 Ultra 和 S23+ 使用同一張中華電信 SUCI 卡，兩款均確認 n78 �
 
 ## 各機型實測結果
 
-**測試用 SIM 卡**　測試門號使用中華電信（PLMN `46692`），已換發新版加密 SIM 卡（[SUCI 卡](https://www.cht.com.tw/home/consumer/mobservice/basic/950)）。換卡資訊由測試者提供。兩支 A52 5G 中，只有搭載 Android 14 的手機使用這張測試卡。
+**專案測試用 SIM 卡**　測試門號使用中華電信（PLMN `46692`），已換發新版加密 SIM 卡（[SUCI 卡](https://www.cht.com.tw/home/consumer/mobservice/basic/950)）。換卡資訊由測試者提供。兩支 A52 5G 中，只有 Android 14 版本使用此測試門號。
+
+[S25 Ultra](#s25-ultra-社群回報) 與 [S20+ 5G](#s20-5g-社群回報) 為 2026-12-23 的社群回報，另列於表後。兩款均未確認接入 SA，不計入上述九款。
 
 紀錄來自 2026-12-11、2026-12-18、2026-12-19、2026-12-20 與 2026-12-22，時間均為台灣時間。下表列出本專案修改前或唯讀取得的規則。「換卡刷新」指 `policies.xml` 中載入 `carrier_policy.xml` 的 `refresh_on_sim_change` 值。無卡時可檢查檔案，插卡後實際載入的政策仍需複核。
 
@@ -30,6 +32,24 @@ S23 Ultra 和 S23+ 使用同一張中華電信 SUCI 卡，兩款均確認 n78 �
 | A52 5G | 所在地 MCC 466 走第 3 分支 | SA 清單為空，保留 NSA | `true` | Android 14 原廠六次均為 LTE。修改後[三次註冊 SA](#a52-5g-修改-b-類政策後接入-sa)，重開機後兩項修改均保留 |
 | A42 5G | 台灣適用 ROW 通用政策，預設數據卡 | 以硬體頻段為基準，保留 SA | `true` | 插卡後兩次讀到與 ROW 相同的政策，六次取樣均為 `HOME / LTE` |
 | A32 5G | 尚未取得 MTK 政策 | 未確認 | 未確認 | 插卡後六次取樣均為 `HOME / LTE`，未見 SA 註冊 |
+
+## S25 Ultra 社群回報
+
+2026-12-23，[Issue #1 的檢查截圖](https://github.com/lokey0905/TWSamsung_5GSA/issues/1#issuecomment-7997148463)顯示台版 `SM-S9380` / BRI，Android 17 / One UI 9.0，AP `S9380ZHSFDZL1`、CP `S9380ZCSFDZL1`。
+
+- **實機檢查**　SIM 狀態為 `LOADED,UNKNOWN`，SIM 1 註冊 `PS/WWAN HOME / LTE`。`MI_02` 讀到 4 / 6 份政策，缺少 `disable_sa_ndds.xml` 和 `lte_feature_restrictions.xml`。第二槽是否有卡或已停用，無法從 `UNKNOWN` 判定。
+- **政策判讀**　回報者想測試台灣大哥大，當時的工具以中華電信（`466-92`）在台灣模擬。`carrier_policy.xml`（6,880 位元組）走 A 類第 6 分支 `rf_bands_tw_no_SA`，SA 為 `none`。`policies.xml`（1,502 位元組）的換卡刷新為 `true`。
+- **驗證範圍**　兩份 XML 通過結構檢查。當時的啟用預覽未通過中華電信單卡條件，未寫入手機。台灣大哥大實際適用的政策分支、寫入與還原效果仍待確認。
+
+## S20+ 5G 社群回報
+
+2026-12-23，台版 `SM-G9860` / BRI，Android 13 / One UI 5.1，AP `G9860ZHSCHYA1`、CP `G9860ZCSCHYA1`。資料來自回報者提供的實機檢查與離線預覽輸出。
+
+- **實機檢查**　SIM 狀態為 `LOADED,ABSENT`，SIM 1 註冊 `PS/WWAN HOME / LTE`。`MI_02` 拒絕 EFS 交握（`Hello 0x13`），改用同機 `MI_03` 後讀到 4 / 6 份政策，缺少 `disable_sa_ndds.xml` 和 `pre.xml`。
+- **政策判讀**　以中華電信（`466-92`）在台灣模擬，走 B 類第 3 分支 `rf_bands_no_SA_roam`。`carrier_policy.xml`（3,032 位元組）的原始及預覽結果雜湊皆與 S21 FE、A52 5G 的已知樣本相同。`policies.xml`（1,565 位元組）則屬新版本。
+- **離線預覽**　SA 由 `none` 變為 `hardware`（偏移 1300，長度 13 位元組），換卡刷新由 `true` 變為 `false`（偏移 442，長度 8 位元組）。回報者僅執行模擬，未寫入手機。`MI_03` 的實機寫入及還原仍待驗證。
+
+兩筆回報使用的版本會將雜湊未收錄的檔案標為 `Unknown`。目前版本能從 XML 解析出設定時會顯示 `Parsed`。詳見[檢查結果判讀](README.md#檢查手機選項-1)與[診斷介面選擇](README.md#診斷介面與換埠條件)。
 
 ## S23 Ultra 首次註冊 5G SA
 
@@ -83,6 +103,13 @@ S23 Ultra 和 S23+ 使用同一張中華電信 SUCI 卡，兩款均確認 n78 �
 - **已知組合**　實機寫入流程只核對 `carrier_policy.xml` 與 `policies.xml`。兩支 A52 的兩個目標檔分別相同，雖然 AP、CP 和 `generic_band_restrictions.xml` 不同，Android 13 和 14 都通過模擬裝置的套用與還原。其中僅 [Android 14 的 A52](#a52-5g-修改-b-類政策後接入-sa) 完成實機寫入。
 - **新組合**　用合成 A、B 類 XML 測試 UTF-8 BOM、中文註解、CRLF、單項修改與部分還原。另在既有備份加註解改變雜湊和位置，模擬傳輸仍可依新偏移修補兩項，再從原始備份逐位元組還原。重複節點、未知台灣分支、無效載入項或不符的備份均遭拒絕。
 - **預覽與確認**　[模擬手機測試](tests/Preview.Tests.ps1) 驗證缺少預覽碼、範圍或內容改變、使用者取消時均未寫入。確認後才備份、套用並讀回，還原另用新預覽碼。這些測試未連接實機，無法推論其他韌體的 SA 註冊結果。
+- **診斷介面**　[配對測試](tests/Device.Tests.ps1) 模擬 `MI_02` 初次唯讀交握收到 `Hello 0x13`，確認工具只改試同機的 `MI_03`。手動指定埠、逾時或讀檔錯誤都不會觸發換埠。[模擬寫入與還原](tests/Offline.Tests.ps1) 期間若 COM 埠或介面改變，工具會停止。另用 S23 已知政策備份模擬，確認經 `MI_03` 寫入也須先取得 16 碼預覽碼。`MI_03` 的實機驗證目前僅限讀取。
+
+### SIM、斷訊與備份還原的模擬測試
+
+- **台灣業者碼**　40 份既有 `carrier_policy.xml` 去除重複後有 9 種內容。每種都模擬所在地為台灣、SIM 業者碼由 `466-00` 到 `466-99`，共 900 組。同一份檔案的 100 組結果均與 `466-92` 相同。這只代表樣本中的分支一致，其他電信商和單獨使用卡槽 2 仍待實機驗證。
+- **註冊與斷訊**　[註冊判讀](tests/Registration.Tests.ps1)與[模擬寫入](tests/Offline.Tests.ps1)確認，目標卡槽僅限緊急通話或註冊遭拒時會停止啟用。兩次寫入間暫時斷訊可等候恢復，全數寫完後斷訊仍可讀回比對並保存 `after`。換卡或讀回內容不符時，驗證不會通過。
+- **從備份還原**　[合成 XML 測試](tests/XmlPair.Tests.ps1)涵蓋 A、B 兩類、4 種目前狀態、4 種備份狀態和 3 種操作範圍，共 96 組。另以舊版 S23 備份確認，指定原始檔可逐位元組復原。從已啟用的備份重新開啟 SA 時採用現行格式，已符合的設定不重寫。
 
 ### 依政策分支分類的離線測試
 
@@ -287,7 +314,7 @@ S21+ 採用 12 月 18 日 17:40 讀取的台版 `SM-G9960`（AP `G9960ZHUBHYD9`�
 
 [Android 的 NR_NSA 顯示規則](https://developer.android.com/reference/android/telephony/TelephonyDisplayInfo#OVERRIDE_NETWORK_TYPE_NR_NSA)允許手機在 LTE 網路具備雙連線能力時顯示 NSA，即使當下沒有 NR 副通道。先前三段 SA 註冊期間沒有同步讀到 One UI 頁面，無法確認當時頁面顯示的文字。回落原因尚未確認，也未驗證 SA 上網。
 
-**診斷介面**　原選單配對到 `MI_02` 時收到 `Device rejected Hello (0x13)`。新版 `Start.cmd` 實機執行 `Check` 已自動配對同機的 `MI_03`。此選擇只適用於台版 `SM-G781B` 的檢查和備份，不改變啟用及還原流程。
+**診斷介面**　原選單配對到 `MI_02` 時收到 `Device rejected Hello (0x13)`。修正後以 `Start.cmd` 執行 `Check` 已自動配對同機的 `MI_03`。台版 `SM-G781B` 的檢查與備份仍直接使用 `MI_03`。本次僅驗證唯讀操作，其他機型的處理方式見[診斷介面與換埠條件](README.md#診斷介面與換埠條件)。
 
 **原廠政策**　`carrier_policy.xml`（748 位元組）直接以 `initial` 的 `rf_bands base="hardware"` 允許 SA，歸為 C 類。`policies.xml`（1,565 位元組）的換卡刷新為 `true`，檔案未匹配已知版本，因此表格顯示 `Unknown`。另讀到 `generic_band_restrictions.xml` 與 `lte_feature_restrictions.xml`，未讀到 `pre.xml` 和 `disable_sa_ndds.xml`。
 
