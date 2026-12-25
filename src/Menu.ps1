@@ -1,11 +1,8 @@
 ﻿# 由 Start.ps1 載入（Windows PowerShell 5.1）。須保留 UTF-8 BOM，且不可使用 PowerShell 7 語法。
 # 只負責選單與組合參數。讀寫、核對、備份及最後確認都由主腳本處理。
+. (Join-Path $PSScriptRoot 'Console.ps1')
+. (Join-Path $PSScriptRoot 'Adb.ps1')
 $TwBackupRoot = Join-Path (Split-Path $PSScriptRoot -Parent) 'backups'
-
-function Read-TwText([string]$Prompt) {
-    # 接受中文輸入法的全形數字與字母。
-    "$(Read-Host $Prompt)".Normalize([Text.NormalizationForm]::FormKC).Trim()
-}
 
 function Read-TwChoice([string[]]$Valid,[string]$Prompt='請輸入數字') {
     while ($true) {
@@ -23,11 +20,21 @@ function Invoke-TwMain([string[]]$Options) {
     $script:mainCode = $LASTEXITCODE
 }
 
-# 只接一台時由主腳本處理。接多台時才需要選擇。
+# 單機也固定序號，避免預覽和正式執行之間換接到另一台手機。
 function Select-TwSerial {
     $script:serialArgs = @()
-    $ids = @(& $adb devices | ForEach-Object { if ($_ -match '^(\S+)\s+device\s*$') { $Matches[1] } })
-    if ($ids.Count -lt 2) { return $true }
+    try { $ids = @(Get-TwAdbSerial $adb) } catch {
+        Write-Host 'adb devices 執行失敗，已停止本次操作。請檢查 adb 與 USB 連線後再試。' -ForegroundColor Red
+        return $false
+    }
+    if (!$ids.Count) {
+        Write-Host '找不到已授權的手機。請檢查 USB 連線，解鎖手機並允許 USB 偵錯。' -ForegroundColor Yellow
+        return $false
+    }
+    if ($ids.Count -eq 1) {
+        $script:serialArgs = @('-Serial',$ids[0])
+        return $true
+    }
     Write-Host ''
     Write-Host '偵測到多台手機，請選擇：'
     for ($i=0; $i -lt $ids.Count; $i++) { Write-Host "  $($i+1). $($ids[$i])" }
@@ -137,6 +144,11 @@ function Select-TwFolder([switch]$BeforeApply,[switch]$Offline) {
     return ''
 }
 
+function Wait-TwMenu {
+    Write-Host ''
+    $null = Read-Host '按 Enter 返回選單'
+}
+
 # 先執行 -WhatIf。通過並由使用者核對後，才以相同參數正式執行。
 function Invoke-TwWrite([string]$Action,[string]$Verb) {
     $scope = Select-TwScope $Verb
@@ -167,38 +179,48 @@ function Invoke-TwWrite([string]$Action,[string]$Verb) {
 
     Write-Host ''
     Write-Host "步驟 1/2　預覽$Verb，不會修改手機" -ForegroundColor Cyan
-    Invoke-TwMain ($options + '-WhatIf')
+    $token = [guid]::NewGuid().ToString('N')
+    $path = Get-TwMenuPreviewPath $token
+    $result = ''
+    try {
+        Invoke-TwMain ($options + @('-MenuPreview',$token,'-WhatIf'))
+        if ($mainCode -eq 0 -and [IO.File]::Exists($path)) {
+            $result = [IO.File]::ReadAllText($path)
+        }
+    } finally {
+        if ([IO.File]::Exists($path)) { Remove-Item -LiteralPath $path -ErrorAction Stop }
+    }
     if ($mainCode -ne 0) {
         Write-Host '預覽未通過，已停止，沒有修改手機。' -ForegroundColor Yellow
+        Wait-TwMenu
         return
     }
-    Write-Host ''
-    Write-Host "步驟 2/2　正式$Verb" -ForegroundColor Cyan
-    Write-Host '若上方顯示「指定項目已符合目標狀態」，不必繼續，請輸入 N。'
-    Write-Host '繼續會修改基頻設定，可能中斷行動網路。目前版本的寫入流程尚未在實機完整驗證。' -ForegroundColor Yellow
-    Write-Host '過程中請勿拔線、換卡或關機。'
-    if ((Read-TwText '預覽內容正確，要繼續嗎？(Y/N)') -ne 'Y') {
-        Write-Host '已取消，沒有修改手機。'
-        return
-    }
-    while ($true) {
-        if ($Action -eq 'RestoreBackup') {
-            $code = Read-TwText '從備份還原須輸入上方的 16 碼預覽碼（按 Enter 取消）'
+    if ($result -ceq 'Unchanged') { return }
+    if ($result -cmatch '\ACode:([A-F0-9]{16})\z') {
+        $expected = $Matches[1]
+        while ($true) {
+            $code = Read-TwText '輸入上方的 16 碼預覽碼繼續，直接按 Enter 取消'
             if (!$code) { Write-Host '已取消，沒有修改手機。'; return }
-        } else {
-            $code = Read-TwText '輸入上方的 16 碼預覽碼（沒有顯示就直接按 Enter）'
+            if ($code -match '\A[A-Fa-f0-9]{16}\z' -and $code -eq $expected) { break }
+            Write-Host '預覽碼輸入錯誤，請對照上方的 16 碼重新輸入。' -ForegroundColor Yellow
         }
-        if (!$code) { break }
-        if ($code -match '^[A-Fa-f0-9]{16}$') { $options += '-PreviewId',$code; break }
-        Write-Host '  預覽碼是 16 個英數字，請重新輸入。' -ForegroundColor Yellow
+        $options += '-PreviewId',$expected
+    } elseif ($Action -ne 'RestoreBackup' -and $result -cmatch '\AReady:([A-F0-9]{16})\z') {
+        $readyId = $Matches[1]
+        if ((Read-TwText '確定要繼續嗎？(Y/N)') -ne 'Y') {
+            Write-Host '已取消，沒有修改手機。'
+            return
+        }
+        $options += '-MenuReadyId',$readyId
+    } else {
+        Write-Host '預覽結果不完整，沒有修改手機。請重新預覽。' -ForegroundColor Red
+        Wait-TwMenu
+        return
     }
-    Invoke-TwMain $options
     Write-Host ''
-    if ($mainCode -ne 0) {
-        Write-Host '未完成。請勿直接重試，也不要刪除 backups，先回選單執行「檢查手機」。' -ForegroundColor Yellow
-    } elseif ($Action -eq 'Apply') {
-        Write-Host '看到「檔案已驗證」才代表寫入完成。接著請到手機的「開發人員選項 → 5G network mode」選擇 SA mode，等幾分鐘後再執行「檢查手機」。'
-    }
+    Write-Host "步驟 2/2　核對設定並做最後確認（$Verb）" -ForegroundColor Cyan
+    Invoke-TwMain $options
+    Wait-TwMenu
 }
 
 function Show-TwOffline {
@@ -243,9 +265,6 @@ function Show-TwMenu {
         if ($choice -eq '4') { Invoke-TwWrite 'Restore' '還原' }
         if ($choice -eq '5') { Invoke-TwWrite 'RestoreBackup' '從備份還原' }
         if ($choice -eq '6') { Show-TwOffline }
-        else {
-            Write-Host ''
-            $null = Read-Host '按 Enter 返回選單'
-        }
+        if ($choice -in '1','2') { Wait-TwMenu }
     }
 }

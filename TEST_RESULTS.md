@@ -2,7 +2,7 @@
 
 [回到支援機型與韌體表](README.md#支援機型) · [S23+ 首次註冊 5G SA](#s23-首次註冊-5g-sa) · [S23 Ultra 首次註冊 5G SA](#s23-ultra-首次註冊-5g-sa) · [S23 Ultra 兩輪測試](#s23-ultra-兩輪測試) · [換卡覆寫與 SA 註冊](#換卡覆寫與-sa-註冊) · [S21 Ultra 5G SA](#s21-ultra-首次確認-5g-sa) · [S21+ 5G SA](#s21-首次確認-5g-sa) · [S21 標準版](#s21-標準版接入-5g-sa) · [S21 FE 5G SA](#s21-fe-首次確認-5g-sa) · [S21 FE 重插 SIM](#s21-fe-換卡刷新與重插-sim) · [S21 系列](#s21-系列唯讀檢查) · [S20 FE 5G](#s20-fe-5g-原廠-sa-註冊與數據回落) · [Z Flip3 5G](#z-flip3-5g-插卡複核) · [A52s 5G](#a52s-5g-原廠接入-sa) · [A52 5G](#a52-5g-修改-b-類政策後接入-sa) · [A 系列唯讀檢查](#a-系列唯讀檢查)
 
-**截至 2026-12-22，九款台版 Galaxy 已確認接入中華電信 5G SA。** 各款的預設數據卡都曾註冊 `PS/WWAN HOME / NR`。
+**截至 2026-12-25，共 14 款 Galaxy 有 5G SA 接入紀錄。** 專案實測 9 款，預設數據卡都曾在中華電信註冊 `PS/WWAN HOME / NR`。另有 [5 款社群回報](#社群回報)，其中 1 款有系統註冊紀錄，4 款由 App 截圖佐證。
 
 S23 Ultra 和 S23+ 使用同一張中華電信 SUCI 卡，兩款均確認 n78 主通道。[S21 Ultra](#s21-ultra-首次確認-5g-sa) 和 [S21+](#s21-首次確認-5g-sa) 各有 6 次 SA 取樣。[S21 標準版](#s21-標準版接入-5g-sa) 兩次接入後均退回 LTE。[S21 FE](#s21-fe-首次確認-5g-sa) 修改 B 類共用清單後曾接入 SA，退回 LTE 後再度接入。[S20 FE](#s20-fe-5g-原廠-sa-註冊與數據回落) 使用原廠政策，曾在 NR 建立數據連線，隨後回落 LTE。[A52s 5G](#a52s-5g-原廠接入-sa) 使用原廠政策，連續 6 次取樣均註冊 SA，主通道均為 NR。[A52 5G](#a52-5g-修改-b-類政策後接入-sa) 修改 B 類政策後三次接入 SA，隨後均回落 LTE。
 
@@ -13,9 +13,7 @@ S23 Ultra 和 S23+ 使用同一張中華電信 SUCI 卡，兩款均確認 n78 �
 
 **專案測試用 SIM 卡**　測試門號使用中華電信（PLMN `46692`），已換發新版加密 SIM 卡（[SUCI 卡](https://www.cht.com.tw/home/consumer/mobservice/basic/950)）。換卡資訊由測試者提供。兩支 A52 5G 中，只有 Android 14 版本使用此測試門號。
 
-[S25 Ultra](#s25-ultra-社群回報) 與 [S20+ 5G](#s20-5g-社群回報) 為 2026-12-23 的社群回報，另列於表後。兩款均未確認接入 SA，不計入上述九款。
-
-紀錄來自 2026-12-11、2026-12-18、2026-12-19、2026-12-20 與 2026-12-22，時間均為台灣時間。下表列出本專案修改前或唯讀取得的規則。「換卡刷新」指 `policies.xml` 中載入 `carrier_policy.xml` 的 `refresh_on_sim_change` 值。無卡時可檢查檔案，插卡後實際載入的政策仍需複核。
+專案於 2026 年 12 月 11、18、19、20、22 日進行測試，時間均為台灣時間。下表列出修改前或唯讀取得的規則。「換卡刷新」指 `policies.xml` 中載入 `carrier_policy.xml` 的 `refresh_on_sim_change` 值。無卡時可檢查檔案，插卡後實際載入的政策仍需複核。
 
 | 機型 | 台灣適用條件 | SA 頻段 | 換卡刷新 | 實機觀察 |
 |---|---|---|---|---|
@@ -33,23 +31,42 @@ S23 Ultra 和 S23+ 使用同一張中華電信 SUCI 卡，兩款均確認 n78 �
 | A42 5G | 台灣適用 ROW 通用政策，預設數據卡 | 以硬體頻段為基準，保留 SA | `true` | 插卡後兩次讀到與 ROW 相同的政策，六次取樣均為 `HOME / LTE` |
 | A32 5G | 尚未取得 MTK 政策 | 未確認 | 未確認 | 插卡後六次取樣均為 `HOME / LTE`，未見 SA 註冊 |
 
-## S25 Ultra 社群回報
+## 社群回報
+
+以下 5 款由使用者提供資料，與專案自行實測的 9 款分開統計。表中的頻段取自 App 畫面，僅代表當次觀察。
+
+| 機型 | 電信商 | SA 接入證據 | 政策與寫入 |
+|---|---|---|---|
+| [S25 Ultra](#s25-ultra-社群回報) | 台灣大哥大 `46697` | 重開機後 `PS/WWAN HOME / NR`，另有 [n28 影片](https://github.com/lokey0905/TWSamsung_5GSA/issues/1#issuecomment-8045185227) | A 類，`MI_02` 寫入並讀回驗證 |
+| [S25+](https://www.threads.com/@happylife416068/post/DhWxML4GBoo) | 台灣大哥大 `46697` | 回報者使用 One UI 9.0，修改後重開機即接入，[App 顯示 5G SA、n78](https://www.threads.com/@happylife416068/post/DhWxUBEGPdf) | 待確認 |
+| [S24 Ultra](https://www.threads.com/@wenhot/post/DhR4RqhD-ud) | 中華電信 `46692` | 回報者指明機型，App 顯示 5G SA、n78 | 待確認 |
+| [S20+ 5G](#s20-5g-社群回報) | 中華電信 `46692` | App 顯示 NR SA、n78、90 MHz | B 類，`MI_03` 寫入並讀回驗證 |
+| [Z Fold7](https://www.threads.com/@wadeyao7/post/DhXC9yhj9J0) | 中華電信 `46692` | 「關於手機」顯示 `SM-F9660`，App 顯示 5G SA、n78 | 待確認 |
+
+S25+、S24 Ultra 和 Z Fold7 未提供政策檔或腳本讀回結果，無法判定原廠是否限制 SA、適用哪一類政策，或本工具能否寫入。這三款與 S20+ 均缺少 App 顯示 SA 當下的 `PS/WWAN` 註冊紀錄。
+
+### S25 Ultra 社群回報
 
 2026-12-23，[Issue #1 的檢查截圖](https://github.com/lokey0905/TWSamsung_5GSA/issues/1#issuecomment-7997148463)顯示台版 `SM-S9380` / BRI，Android 17 / One UI 9.0，AP `S9380ZHSFDZL1`、CP `S9380ZCSFDZL1`。
 
-- **實機檢查**　SIM 狀態為 `LOADED,UNKNOWN`，SIM 1 註冊 `PS/WWAN HOME / LTE`。`MI_02` 讀到 4 / 6 份政策，缺少 `disable_sa_ndds.xml` 和 `lte_feature_restrictions.xml`。第二槽是否有卡或已停用，無法從 `UNKNOWN` 判定。
-- **政策判讀**　回報者想測試台灣大哥大，當時的工具以中華電信（`466-92`）在台灣模擬。`carrier_policy.xml`（6,880 位元組）走 A 類第 6 分支 `rf_bands_tw_no_SA`，SA 為 `none`。`policies.xml`（1,502 位元組）的換卡刷新為 `true`。
-- **驗證範圍**　兩份 XML 通過結構檢查。當時的啟用預覽未通過中華電信單卡條件，未寫入手機。台灣大哥大實際適用的政策分支、寫入與還原效果仍待確認。
+- **12 月 23 日初查**　SIM 狀態為 `LOADED,UNKNOWN`，SIM 1 註冊 `PS/WWAN HOME / LTE`。`MI_02` 讀到 4 / 6 份政策，缺少 `disable_sa_ndds.xml` 和 `lte_feature_restrictions.xml`。當時工具以中華電信模擬，尚未寫入。
+- **12 月 24 日單卡寫入**　回報者[補充第二槽原先已停用](https://github.com/lokey0905/TWSamsung_5GSA/issues/1#issuecomment-8036865866)。[實際寫入時](https://github.com/lokey0905/TWSamsung_5GSA/issues/1#issuecomment-8037379093)為 `LOADED,ABSENT`，SIM 1 使用台灣大哥大（`466-97`）。新版工具判讀結果與中華電信一致，均適用 A 類第 6 分支 `rf_bands_tw_no_SA`。
+- **寫入與讀回**　回報者在主選單選擇 `3 → 2`「只處理 5G SA」，透過 `MI_02` 將 `carrier_policy.xml`（6,880 位元組）的 SA 基準由 `none` 改為 `hardware`。`policies.xml`（1,502 位元組）的換卡刷新仍為 `true`。兩份檔案讀回驗證通過，隨後首次檢查仍為 LTE。
+- **重開機後**　[選項 1 的檢查截圖](https://github.com/lokey0905/TWSamsung_5GSA/issues/1#issuecomment-8037456274)顯示 SIM 1 已註冊 **`PS/WWAN HOME / NR`**，SA 仍為 `hardware`、換卡刷新仍為 `true`。12 月 25 日的[後續錄影](https://github.com/lokey0905/TWSamsung_5GSA/issues/1#issuecomment-8045185227)另顯示台灣大哥大從 LTE 轉到 NR SA，當時為 n28、20 MHz。
 
-## S20+ 5G 社群回報
+### S20+ 5G 社群回報
 
-2026-12-23，台版 `SM-G9860` / BRI，Android 13 / One UI 5.1，AP `G9860ZHSCHYA1`、CP `G9860ZCSCHYA1`。資料來自回報者提供的實機檢查與離線預覽輸出。
+2026-12-23 至 12-24，台版 `SM-G9860` / BRI，Android 13 / One UI 5.1，AP `G9860ZHSCHYA1`、CP `G9860ZCSCHYA1`。依回報者透過 Threads 私訊提供的檢查輸出、寫入紀錄與 App 截圖整理。
 
 - **實機檢查**　SIM 狀態為 `LOADED,ABSENT`，SIM 1 註冊 `PS/WWAN HOME / LTE`。`MI_02` 拒絕 EFS 交握（`Hello 0x13`），改用同機 `MI_03` 後讀到 4 / 6 份政策，缺少 `disable_sa_ndds.xml` 和 `pre.xml`。
 - **政策判讀**　以中華電信（`466-92`）在台灣模擬，走 B 類第 3 分支 `rf_bands_no_SA_roam`。`carrier_policy.xml`（3,032 位元組）的原始及預覽結果雜湊皆與 S21 FE、A52 5G 的已知樣本相同。`policies.xml`（1,565 位元組）則屬新版本。
-- **離線預覽**　SA 由 `none` 變為 `hardware`（偏移 1300，長度 13 位元組），換卡刷新由 `true` 變為 `false`（偏移 442，長度 8 位元組）。回報者僅執行模擬，未寫入手機。`MI_03` 的實機寫入及還原仍待驗證。
+- **12 月 23 日離線預覽**　預覽列出 SA 基準（偏移 1300，長度 13 位元組）和換卡刷新（偏移 442，長度 8 位元組）兩項變更。當天未寫入。
+- **12 月 24 日寫入與讀回**　回報者在主選單選擇 `3 → 2`「只處理 5G SA」，透過 `MI_03` 將 SA 基準由 `none` 改為 `hardware`，保留 `refresh_on_sim_change=true`。重新連線後兩份檔案逐位元組比對通過。切換開發人員選項的 `SA mode` 後，21:47 首次檢查仍為 `PS/WWAN HOME / LTE`。
+- **稍後接入**　22:16 的「5G 訊號測量」顯示中華電信 5G SA，愛蓁電信顯示 NR SA、n78、90 MHz。回報者後續觀察到戶外可維持 SA，訊號較弱時會回落 NSA。尚未確認手機重開機後是否保留修改。
 
-兩筆回報使用的版本會將雜湊未收錄的檔案標為 `Unknown`。目前版本能從 XML 解析出設定時會顯示 `Parsed`。詳見[檢查結果判讀](README.md#檢查手機選項-1)與[診斷介面選擇](README.md#診斷介面與換埠條件)。
+**驗證範圍**　S25 Ultra 和 S20+ 都只啟用 SA，換卡刷新維持 `true`。兩款均未驗證換另一張 SIM 後是否保留修改，也未實機測試還原。
+
+早期檢查時標為 `Unknown` 的檔案，若新版能從 XML 解析出設定，會顯示 `Parsed`。詳見[檢查結果判讀](README.md#檢查手機選項-1)與[診斷介面選擇](README.md#診斷介面與換埠條件)。
 
 ## S23 Ultra 首次註冊 5G SA
 
@@ -103,11 +120,11 @@ S23 Ultra 和 S23+ 使用同一張中華電信 SUCI 卡，兩款均確認 n78 �
 - **已知組合**　實機寫入流程只核對 `carrier_policy.xml` 與 `policies.xml`。兩支 A52 的兩個目標檔分別相同，雖然 AP、CP 和 `generic_band_restrictions.xml` 不同，Android 13 和 14 都通過模擬裝置的套用與還原。其中僅 [Android 14 的 A52](#a52-5g-修改-b-類政策後接入-sa) 完成實機寫入。
 - **新組合**　用合成 A、B 類 XML 測試 UTF-8 BOM、中文註解、CRLF、單項修改與部分還原。另在既有備份加註解改變雜湊和位置，模擬傳輸仍可依新偏移修補兩項，再從原始備份逐位元組還原。重複節點、未知台灣分支、無效載入項或不符的備份均遭拒絕。
 - **預覽與確認**　[模擬手機測試](tests/Preview.Tests.ps1) 驗證缺少預覽碼、範圍或內容改變、使用者取消時均未寫入。確認後才備份、套用並讀回，還原另用新預覽碼。這些測試未連接實機，無法推論其他韌體的 SA 註冊結果。
-- **診斷介面**　[配對測試](tests/Device.Tests.ps1) 模擬 `MI_02` 初次唯讀交握收到 `Hello 0x13`，確認工具只改試同機的 `MI_03`。手動指定埠、逾時或讀檔錯誤都不會觸發換埠。[模擬寫入與還原](tests/Offline.Tests.ps1) 期間若 COM 埠或介面改變，工具會停止。另用 S23 已知政策備份模擬，確認經 `MI_03` 寫入也須先取得 16 碼預覽碼。`MI_03` 的實機驗證目前僅限讀取。
+- **診斷介面**　[配對測試](tests/Device.Tests.ps1) 模擬 `MI_02` 初次唯讀交握收到 `Hello 0x13`，確認工具只改試同機的 `MI_03`。手動指定埠、逾時或讀檔錯誤都不會觸發換埠。[模擬寫入與還原](tests/Offline.Tests.ps1) 期間若 COM 埠或介面改變，工具會停止。另用 S23 已知政策備份模擬，確認經 `MI_03` 寫入也須先取得 16 碼預覽碼。[S20+ 社群回報](#s20-5g-社群回報)已透過 `MI_03` 實機寫入 SA 政策並讀回驗證，尚未實機還原。
 
 ### SIM、斷訊與備份還原的模擬測試
 
-- **台灣業者碼**　40 份既有 `carrier_policy.xml` 去除重複後有 9 種內容。每種都模擬所在地為台灣、SIM 業者碼由 `466-00` 到 `466-99`，共 900 組。同一份檔案的 100 組結果均與 `466-92` 相同。這只代表樣本中的分支一致，其他電信商和單獨使用卡槽 2 仍待實機驗證。
+- **台灣業者碼**　40 份既有 `carrier_policy.xml` 去除重複後有 9 種內容。每種都模擬所在地為台灣、SIM 業者碼由 `466-00` 到 `466-99`，共 900 組。同一份檔案的 100 組結果均與 `466-92` 相同。這只代表樣本中的分支一致。[S25 Ultra 社群回報](#s25-ultra-社群回報)另有台灣大哥大（`466-97`）在卡槽 1 註冊 SA 的實機紀錄，單獨使用卡槽 2 仍待驗證。
 - **註冊與斷訊**　[註冊判讀](tests/Registration.Tests.ps1)與[模擬寫入](tests/Offline.Tests.ps1)確認，目標卡槽僅限緊急通話或註冊遭拒時會停止啟用。兩次寫入間暫時斷訊可等候恢復，全數寫完後斷訊仍可讀回比對並保存 `after`。換卡或讀回內容不符時，驗證不會通過。
 - **從備份還原**　[合成 XML 測試](tests/XmlPair.Tests.ps1)涵蓋 A、B 兩類、4 種目前狀態、4 種備份狀態和 3 種操作範圍，共 96 組。另以舊版 S23 備份確認，指定原始檔可逐位元組復原。從已啟用的備份重新開啟 SA 時採用現行格式，已符合的設定不重寫。
 

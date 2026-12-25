@@ -15,12 +15,11 @@ function Initialize-TwPort {
 
 function Resolve-TwAdb([string]$Adb,[string]$Serial) {
     $exe = Find-TwAdb $Adb
-    $lines = @(& $exe devices)
-    if ($LASTEXITCODE -ne 0) { throw 'adb devices 失敗。' }
-    $ids = @(foreach ($line in $lines) {
-        if ($line -match '^(\S+)\s+device\s*$') { $Matches[1] }
-    })
-    if ($Serial) { $ids = @($ids | Where-Object { $_ -ceq $Serial }) }
+    $ids = @(Get-TwAdbSerial $exe)
+    if ($Serial) {
+        $ids = @($ids | Where-Object { $_ -ceq $Serial })
+        if ($ids.Count -ne 1) { throw '無法確認原先指定的手機，已停止。請確認 USB 連線與偵錯授權，啟用或還原前請重新預覽。' }
+    }
     if ($ids.Count -ne 1) { throw '請確認 USB 偵錯已授權。若有多台裝置，請使用 -Serial 指定。' }
     [pscustomobject]@{ Exe=$exe; Serial=$ids[0] }
 }

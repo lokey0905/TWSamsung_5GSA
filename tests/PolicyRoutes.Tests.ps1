@@ -3,6 +3,7 @@
 param([string]$BDirectory)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path (Split-Path $PSScriptRoot -Parent) 'src/Console.ps1')
 . (Join-Path (Split-Path $PSScriptRoot -Parent) 'src/Policy.ps1')
 . (Join-Path (Split-Path $PSScriptRoot -Parent) 'src/Report.ps1')
 

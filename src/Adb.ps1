@@ -3,7 +3,7 @@
 function Find-TwAdb([string]$Adb = 'adb.exe') {
     $found = Get-Command -Name $Adb -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($found) { return $found.Source }
-    if ($Adb -ne 'adb.exe') { throw "找不到 -Adb 指定的程式：$Adb" }
+    if ($Adb -ne 'adb.exe') { throw '找不到 -Adb 指定的程式，請檢查 adb.exe 的路徑。' }
     $files = @(
         (Join-Path (Split-Path $PSScriptRoot -Parent) 'platform-tools\adb.exe')
         foreach ($sdk in $env:ANDROID_HOME,$env:ANDROID_SDK_ROOT) { if ($sdk) { "$sdk\platform-tools\adb.exe" } }
@@ -19,4 +19,15 @@ function Find-TwAdb([string]$Adb = 'adb.exe') {
         if ($item) { return $item.FullName }
     }
     throw '找不到 adb.exe。請執行 Start.cmd 安裝，或將 platform-tools 資料夾解壓縮到專案內，也可用 -Adb 指定完整路徑。'
+}
+
+function Get-TwAdbSerial([string]$Executable) {
+    # adb 冷啟動會在 stderr 顯示進度。只在此函式內容許 5.1 的原生程式訊息。
+    # 必須先核對退出碼，失敗時連已印出的部分清單也不能採用。
+    $ErrorActionPreference = 'Continue'
+    $lines = @(& $Executable devices 2>$null)
+    if ($LASTEXITCODE -ne 0) { throw 'adb devices 失敗。' }
+    foreach ($line in $lines) {
+        if ($line -cmatch '^(\S+)\s+device\s*$') { $Matches[1] }
+    }
 }

@@ -65,7 +65,7 @@ function Show-TwPolicyReport {
                 else { '兩項均已符合啟用設定' }
             Write-Host "  目標檔案  新 XML 組合，已通過結構檢查。$hint"
         } catch {
-            Write-Host "  目標檔案  無法產生雙項預覽。$($_.Exception.Message)" -ForegroundColor Yellow
+            Write-Host "  目標檔案  無法產生雙項預覽。$(Get-TwConsoleMessage $_.Exception.Message)" -ForegroundColor Yellow
         }
     }
     if (!$conflict -and $route.Kind -ceq 'B') {

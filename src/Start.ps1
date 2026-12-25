@@ -1,6 +1,11 @@
 ﻿# 由 Start.cmd 以 Windows PowerShell 5.1 執行。本檔須保留 UTF-8 BOM，且不可使用 PowerShell 7 語法。
 # 偵測執行環境，經使用者同意後以 winget 安裝缺少的軟體，再把參數轉交主腳本。本檔不連接手機。
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Console.ps1')
+trap {
+    Write-Host "錯誤　$(Get-TwConsoleMessage $_.Exception.Message)" -ForegroundColor Red
+    exit 1
+}
 $entry = Join-Path (Split-Path $PSScriptRoot -Parent) 'TWSamsung_5GSA.ps1'
 . (Join-Path $PSScriptRoot 'Adb.ps1')
 
@@ -44,7 +49,7 @@ $needAdb = -not $offline -and @($args | Where-Object { $_ -match '^-ad' }).Count
 Write-Host '檢查執行環境'
 $missing = @(Get-TwMissing)
 if ($pwsh) { Write-Host "  [OK]   PowerShell $($pwsh.Version)" }
-if ($adb) { Write-Host "  [OK]   adb  $adb" }
+if ($adb) { Write-Host '  [OK]   adb' }
 foreach ($item in $missing) { Write-Host "  [缺少] $($item.Name)，$($item.Size)" -ForegroundColor Yellow }
 
 if ($missing.Count) {
